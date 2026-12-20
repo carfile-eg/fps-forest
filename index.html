@@ -90,6 +90,20 @@
   #scopeOverlay.on{display:block}
   #scopeOverlay:after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(0,0,0,.55);transform:translateX(-50%)}
   #scopeOverlay:before{content:"";position:absolute;top:50%;left:0;right:0;height:1px;background:rgba(0,0,0,.55)}
+  #settingsBtn{width:44px;height:44px;left:14px;bottom:calc(150px + env(safe-area-inset-bottom));font-size:19px}
+  #camBtn{width:64px;height:44px;right:14px;bottom:calc(196px + env(safe-area-inset-bottom));border-radius:12px;font-size:12px}
+  #settingsPanel{position:absolute;inset:0;z-index:30;background:rgba(4,7,4,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+  #settingsPanel .sheet{width:min(520px,94vw);max-height:88vh;overflow:auto;background:#131a12;border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:14px 16px 16px}
+  #settingsPanel .sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  #settingsPanel h3{font-size:17px;color:#ffd97a}
+  #settingsPanel #settingsClose{background:none;border:none;color:#ddd;font-size:24px;line-height:1}
+  #settingsPanel .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.07);font-size:14px}
+  #settingsPanel .qbtns{display:flex;gap:6px;flex-wrap:wrap}
+  #settingsPanel .qbtns button{background:#222b20;color:#ddd;border:1px solid rgba(255,255,255,.16);border-radius:9px;padding:7px 11px;font-family:inherit;font-size:13px}
+  #settingsPanel .qbtns button.active{background:#ffd45e;color:#241b05;border-color:#ffd45e;font-weight:700}
+  #settingsPanel input[type=range]{width:150px}
+  #settingsPanel .hint{font-size:11px;opacity:.55;padding-top:8px;line-height:1.6}
+  #settingsPanel .apply{width:100%;margin-top:12px;padding:12px;border-radius:11px;border:none;background:#ffd45e;color:#241b05;font-weight:800;font-family:inherit;font-size:15px}
   #banner{position:absolute;top:34%;left:0;right:0;text-align:center;font-size:22px;font-weight:800;color:#ffd97a;text-shadow:0 3px 14px #000;opacity:0;transition:opacity .3s;z-index:7;pointer-events:none}
 </style>
 </head>
@@ -126,10 +140,30 @@
     <div class="btn" id="fireBtn">إطلاق</div>
     <div class="btn" id="reloadBtn">تعمير</div>
     <div class="btn" id="scopeBtn">تصويب</div>
+    <div class="btn" id="camBtn">منظور</div>
+    <div class="btn" id="settingsBtn">⚙</div>
     <div id="weaponSlots">
       <div class="slot active" data-w="0"><b>١</b><span>بندقية</span></div>
       <div class="slot" data-w="1"><b>٢</b><span>رشاش</span></div>
       <div class="slot" data-w="2"><b>٣</b><span>سنايبر</span></div>
+    </div>
+  </div>
+
+  <div id="settingsPanel" class="hidden">
+    <div class="sheet">
+      <div class="sheet-head"><h3>الإعدادات</h3><button id="settingsClose">×</button></div>
+      <div class="row"><span>الجودة</span>
+        <div class="qbtns">
+          <button data-q="low">منخفض</button><button data-q="medium">متوسط</button>
+          <button data-q="high">عالي</button><button data-q="ultra">أقصى</button>
+        </div>
+      </div>
+      <label class="row"><span>حساسية اللمس</span><input id="sensRange" type="range" min="0.4" max="2.4" step="0.1" value="1"></label>
+      <label class="row"><span>حجم الأزرار</span><input id="scaleRange" type="range" min="0.7" max="1.5" step="0.05" value="1"></label>
+      <label class="row"><span>إظهار الأزرار</span><input id="showButtons" type="checkbox" checked></label>
+      <label class="row"><span>كشف الجودة تلقائيًا</span><input id="autoQuality" type="checkbox" checked></label>
+      <div class="hint" id="gpuInfo"></div>
+      <button id="settingsApply" class="apply">تم</button>
     </div>
   </div>
 
