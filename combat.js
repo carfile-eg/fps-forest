@@ -352,8 +352,9 @@ export class Bots {
       bot.group.rotation.y = bot.yaw;
       if (bot.model) {
         bot.model.mixer.update(dt);
-        if (bot.state === 'combat') bot.model.play('Run', 0.2, 1.0);
-        else bot.model.play('Walk', 0.25, 0.85);
+        const spd = bot.state === 'combat' ? 3.1 : 1.7;
+        if (bot.state === 'combat') bot.model.play('Run', 0.2, Math.max(0.7, Math.min(1.35, spd / 3.2)));
+        else bot.model.play('Walk', 0.25, Math.max(0.65, Math.min(1.3, spd / 1.9)));
       } else {
         const sw = Math.sin(bot.walkPhase) * (bot.state === 'combat' ? 0.5 : 0.35);
         bot.parts.legL.rotation.x = sw;
