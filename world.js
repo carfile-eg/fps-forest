@@ -117,7 +117,7 @@ export function createWorld(scene, cfg = {}) {
       const mx = (s.x1 + s.x2) / 2 + Math.cos(s.ang + Math.PI / 2) * TW * side;
       const mz = (s.z1 + s.z2) / 2 + Math.sin(s.ang + Math.PI / 2) * TW * side;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -s.ang);
-      m4.compose(v3.set(mx, baseHeight(mx, mz) - TDEPTH * 0.5, mz), q, sc.set(s.len, TDEPTH + 0.25, 0.3));
+      m4.compose(v3.set(mx, baseHeight(mx, mz) - TDEPTH * 0.35, mz), q, sc.set(s.len, TDEPTH + 0.75, 0.42));
       walls.setMatrixAt(wi++, m4);
       // sandbags along the rim
       const n = Math.floor(s.len / 0.56);
@@ -152,6 +152,31 @@ export function createWorld(scene, cfg = {}) {
       solids.boxes.push({ minx: mx - hx, maxx: mx + hx, minz: mz - hz, maxz: mz + hz, h: baseHeight(mx, mz) + 0.55, y0: baseHeight(mx, mz) - TDEPTH });
     }
   }
+
+  // --- log rails on the trench rim ---
+  const logGeo = new THREE.CylinderGeometry(0.13, 0.15, 1, 7);
+  logGeo.rotateZ(Math.PI / 2);
+  const logMat = new THREE.MeshLambertMaterial({ map: loadTex('Bark012_Color.jpg', 3, 1, true), color: 0xa79c86 });
+  const logCount = SEGS.length * 2 * 3;
+  const logs = new THREE.InstancedMesh(logGeo, logMat, logCount);
+  logs.castShadow = true;
+  let logi = 0;
+  for (const s2 of SEGS) {
+    for (const side of [-1, 1]) {
+      const n = Math.max(1, Math.round(s2.len / 3.2));
+      for (let i = 0; i < n && logi < logCount; i++) {
+        const t = (i + 0.5) / n;
+        const lx = s2.x1 + (s2.x2 - s2.x1) * t + Math.cos(s2.ang + Math.PI / 2) * (TW + 0.05) * side;
+        const lz = s2.z1 + (s2.z2 - s2.z1) * t + Math.sin(s2.ang + Math.PI / 2) * (TW + 0.05) * side;
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -s2.ang);
+        m4.compose(v3.set(lx, baseHeight(lx, lz) + 0.32, lz), q, sc.set(s2.len / n * 0.95, 1, 1));
+        logs.setMatrixAt(logi++, m4);
+      }
+    }
+  }
+  logs.count = logi;
+  logs.instanceMatrix.needsUpdate = true;
+  group.add(logs);
 
   // --- trees ---
   const TREES = TREE_TARGET;
@@ -337,7 +362,7 @@ export function createWorld(scene, cfg = {}) {
   const skyGeo = new THREE.SphereGeometry(320, 24, 16);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    toneMapped: false, uniforms: { top: { value: new THREE.Color(0x3f6f9e) }, bottom: { value: new THREE.Color(0xe6dfc2) }, sunDir: { value: new THREE.Vector3(-0.55, 0.62, 0.55).normalize() } },
+    toneMapped: false, uniforms: { top: { value: new THREE.Color(0x7d90a4) }, bottom: { value: new THREE.Color(0xcdd3d2) }, sunDir: { value: new THREE.Vector3(-0.55, 0.62, 0.55).normalize() } },
     vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; varying vec3 vP;
       void main(){ float h = clamp(vP.y*0.5+0.5,0.0,1.0); vec3 c = mix(bottom, top, pow(h,0.75));
@@ -349,11 +374,11 @@ export function createWorld(scene, cfg = {}) {
   scene.add(sky);
 
   // --- lights ---
-  const hemi = new THREE.HemisphereLight(0xb4cde6, 0x5a6440, 1.05);
+  const hemi = new THREE.HemisphereLight(0xc2d2e2, 0x5b6448, 1.15);
   scene.add(hemi);
-  const amb = new THREE.AmbientLight(0x9fb0c4, 0.42);
+  const amb = new THREE.AmbientLight(0xa9b6c6, 0.55);
   scene.add(amb);
-  const sun = new THREE.DirectionalLight(0xffd9a0, 3.15);
+  const sun = new THREE.DirectionalLight(0xe8edf5, 2.25);
   sun.position.set(-72, 44, 40);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
@@ -365,7 +390,7 @@ export function createWorld(scene, cfg = {}) {
   sun.shadow.radius = 3;
   scene.add(sun);
   scene.add(sun.target);
-  scene.fog = new THREE.FogExp2(0xc3c3a8, 0.0125);
+  scene.fog = new THREE.FogExp2(0xb9c0c4, 0.016);
 
   // --- floating dust ---
   const DUST = 900;
