@@ -1,0 +1,379 @@
+import * as THREE from 'three';
+
+// ---------- helpers ----------
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const smoothstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// trench network (polyline segments in xz)
+const TRENCH_PATHS = [
+  [[-30, -62], [-30, -12], [-13, 9], [-13, 54]],
+  [[17, -58], [17, -22], [35, -1], [35, 46]],
+  [[-30, -12], [17, -22]],
+  [[-13, 9], [17, -22]],
+  [[-6, 34], [12, 34]]
+];
+const SEGS = [];
+for (const path of TRENCH_PATHS) {
+  for (let i = 0; i < path.length - 1; i++) {
+    const [x1, z1] = path[i], [x2, z2] = path[i + 1];
+    SEGS.push({ x1, z1, x2, z2, len: Math.hypot(x2 - x1, z2 - z1), ang: Math.atan2(z2 - z1, x2 - x1) });
+  }
+}
+const TW = 2.1;          // trench half width
+const TDEPTH = 1.75;
+
+function distToTrench(x, z) {
+  let best = 1e9;
+  for (const s of SEGS) {
+    const dx = s.x2 - s.x1, dz = s.z2 - s.z1;
+    const l2 = dx * dx + dz * dz;
+    let t = ((x - s.x1) * dx + (z - s.z1) * dz) / l2;
+    t = clamp(t, 0, 1);
+    const px = s.x1 + dx * t, pz = s.z1 + dz * t;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function baseHeight(x, z) {
+  return 0.55 * Math.sin(x * 0.052) * Math.cos(z * 0.047) + 0.28 * Math.sin(x * 0.11 + z * 0.07) + 0.14 * Math.cos(z * 0.19 - x * 0.05);
+}
+
+export function heightAt(x, z) {
+  const d = distToTrench(x, z);
+  const inT = 1 - smoothstep(TW, TW + 1.6, d);
+  return baseHeight(x, z) - TDEPTH * inT;
+}
+
+// ---------- world build ----------
+export function createWorld(scene) {
+  const group = new THREE.Group();
+  scene.add(group);
+
+  const solids = { circles: [], boxes: [] };   // circles: {x,z,r,h}; boxes: {minx,maxx,minz,maxz,h}
+
+  // --- ground ---
+  const GS = 176, GN = 176;
+  const gGeo = new THREE.PlaneGeometry(GS, GS, GN, GN);
+  gGeo.rotateX(-Math.PI / 2);
+  const pos = gGeo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const cGrass = new THREE.Color(0x55683a), cGrass2 = new THREE.Color(0x6b7d45),
+        cDirt = new THREE.Color(0x5b4632), cDark = new THREE.Color(0x3a2f24);
+  const tmpC = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const h = heightAt(x, z);
+    pos.setY(i, h);
+    const d = distToTrench(x, z);
+    const dirt = 1 - smoothstep(TW * 0.7, TW + 2.2, d);
+    const n = (Math.sin(x * 0.7) * Math.cos(z * 0.63) + 1) * 0.5;
+    tmpC.copy(cGrass).lerp(cGrass2, n);
+    tmpC.lerp(cDirt, dirt * 0.92);
+    if (h < -0.9) tmpC.lerp(cDark, 0.55);
+    colors[i * 3] = tmpC.r; colors[i * 3 + 1] = tmpC.g; colors[i * 3 + 2] = tmpC.b;
+  }
+  gGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  gGeo.computeVertexNormals();
+  const gc = document.createElement('canvas'); gc.width = gc.height = 128;
+  const gx = gc.getContext('2d');
+  gx.fillStyle = '#9a9a9a'; gx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 5200; i++) {
+    const v = 110 + Math.floor(Math.random() * 90);
+    gx.fillStyle = `rgb(${v},${v},${v})`;
+    const r = Math.random() * 2.2 + 0.6;
+    gx.fillRect(Math.random() * 128, Math.random() * 128, r, r);
+  }
+  const groundTex = new THREE.CanvasTexture(gc);
+  groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
+  groundTex.repeat.set(70, 70);
+  groundTex.colorSpace = THREE.SRGBColorSpace;
+  groundTex.anisotropy = 4;
+  const ground = new THREE.Mesh(gGeo, new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTex }));
+  ground.receiveShadow = true;
+  group.add(ground);
+
+  // --- trench walls + sandbags ---
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0x5a4732 });
+  const wallGeo = new THREE.BoxGeometry(1, 1, 1);
+  const wallCount = SEGS.length * 2;
+  const walls = new THREE.InstancedMesh(wallGeo, wallMat, wallCount);
+  walls.castShadow = true; walls.receiveShadow = true;
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), sc = new THREE.Vector3();
+  let wi = 0;
+  const bagGeo = new THREE.BoxGeometry(0.52, 0.3, 0.34);
+  const bagMat = new THREE.MeshLambertMaterial({ color: 0x7d6d4e });
+  const bagList = [];
+  for (const s of SEGS) {
+    for (const side of [-1, 1]) {
+      const mx = (s.x1 + s.x2) / 2 + Math.cos(s.ang + Math.PI / 2) * TW * side;
+      const mz = (s.z1 + s.z2) / 2 + Math.sin(s.ang + Math.PI / 2) * TW * side;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -s.ang);
+      m4.compose(v3.set(mx, baseHeight(mx, mz) - TDEPTH * 0.5, mz), q, sc.set(s.len, TDEPTH + 0.25, 0.3));
+      walls.setMatrixAt(wi++, m4);
+      // sandbags along the rim
+      const n = Math.floor(s.len / 0.56);
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n;
+        const bx = s.x1 + (s.x2 - s.x1) * t + Math.cos(s.ang + Math.PI / 2) * (TW + 0.22) * side;
+        const bz = s.z1 + (s.z2 - s.z1) * t + Math.sin(s.ang + Math.PI / 2) * (TW + 0.22) * side;
+        bagList.push({ x: bx, z: bz, y: baseHeight(bx, bz) + 0.16, ang: -s.ang + rand(-0.1, 0.1) });
+        if (Math.random() < 0.55) bagList.push({ x: bx, z: bz, y: baseHeight(bx, bz) + 0.44, ang: -s.ang + rand(-0.14, 0.14) });
+      }
+    }
+  }
+  walls.instanceMatrix.needsUpdate = true;
+  group.add(walls);
+
+  const bags = new THREE.InstancedMesh(bagGeo, bagMat, bagList.length);
+  bags.castShadow = true; bags.receiveShadow = true;
+  bagList.forEach((b, i) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.ang);
+    m4.compose(v3.set(b.x, b.y, b.z), q, sc.set(1, 1, 1));
+    bags.setMatrixAt(i, m4);
+  });
+  bags.instanceMatrix.needsUpdate = true;
+  group.add(bags);
+  // trench walls act as cover: register as solids (two boxes per segment)
+  for (const s of SEGS) {
+    for (const side of [-1, 1]) {
+      const mx = (s.x1 + s.x2) / 2 + Math.cos(s.ang + Math.PI / 2) * TW * side;
+      const mz = (s.z1 + s.z2) / 2 + Math.sin(s.ang + Math.PI / 2) * TW * side;
+      const hx = Math.abs(Math.cos(s.ang)) * s.len / 2 + Math.abs(Math.sin(s.ang)) * 0.18;
+      const hz = Math.abs(Math.sin(s.ang)) * s.len / 2 + Math.abs(Math.cos(s.ang)) * 0.18;
+      solids.boxes.push({ minx: mx - hx, maxx: mx + hx, minz: mz - hz, maxz: mz + hz, h: baseHeight(mx, mz) + 0.55, y0: baseHeight(mx, mz) - TDEPTH });
+    }
+  }
+
+  // --- trees ---
+  const TREES = 430;
+  const trunkGeo = new THREE.CylinderGeometry(0.2, 0.36, 6.4, 6);
+  trunkGeo.translate(0, 3.2, 0);
+  const trunkMat = new THREE.MeshLambertMaterial({ color: 0x4a3b2c });
+  const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, TREES);
+  trunkMesh.castShadow = true;
+  const coneGeo = new THREE.ConeGeometry(1.9, 5.2, 7);
+  coneGeo.translate(0, 2.6, 0);
+  const leafMat = new THREE.MeshLambertMaterial({ color: 0x3b5a2b, flatShading: true });
+  const leafMesh = new THREE.InstancedMesh(coneGeo, leafMat, TREES * 3);
+  leafMesh.castShadow = true;
+  let ti = 0, li = 0;
+  const treePts = [];
+  let guard = 0;
+  while (ti < TREES && guard++ < 20000) {
+    const x = rand(-84, 84), z = rand(-84, 84);
+    if (Math.hypot(x, z) < 9) continue;                 // spawn clearing
+    const d = distToTrench(x, z);
+    if (d < TW + 3.2) continue;                          // keep trenches clear
+    let ok = true;
+    for (const p of treePts) { if (Math.hypot(p.x - x, p.z - z) < 3.1) { ok = false; break; } }
+    if (!ok) continue;
+    const y = baseHeight(x, z);
+    const s = rand(0.72, 1.28);
+    treePts.push({ x, z, s });
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(0, 6.28));
+    m4.compose(v3.set(x, y - 0.2, z), q, sc.set(s, s * rand(0.9, 1.25), s));
+    trunkMesh.setMatrixAt(ti, m4);
+    solids.circles.push({ x, z, r: 0.36 * s, h: y + 5.5 * s });
+    for (let k = 0; k < 3; k++) {
+      const cs = s * (1 - k * 0.26);
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(0, 6.28));
+      m4.compose(v3.set(x + rand(-0.2, 0.2), y + 3.1 * s + k * 1.9 * s, z + rand(-0.2, 0.2)), q, sc.set(cs, cs, cs));
+      leafMesh.setMatrixAt(li++, m4);
+    }
+    ti++;
+  }
+  trunkMesh.instanceMatrix.needsUpdate = true;
+  leafMesh.instanceMatrix.needsUpdate = true;
+  group.add(trunkMesh, leafMesh);
+
+  // --- bushes / undergrowth ---
+  const bushGeo = new THREE.ConeGeometry(1.05, 1.5, 6);
+  const bushMesh = new THREE.InstancedMesh(bushGeo, new THREE.MeshLambertMaterial({ color: 0x38552a, flatShading: true }), 340);
+  let bi = 0;
+  for (let i = 0; i < 340; i++) {
+    let x, z, tries = 0;
+    do { x = rand(-84, 84); z = rand(-84, 84); tries++; } while (tries < 60 && (distToTrench(x, z) < TW + 1.2 || Math.hypot(x, z) < 6));
+    const y = baseHeight(x, z);
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(0, 6.28));
+    const s = rand(0.6, 1.5);
+    m4.compose(v3.set(x, y + 0.5 * s, z), q, sc.set(s, s, s));
+    bushMesh.setMatrixAt(bi++, m4);
+  }
+  bushMesh.instanceMatrix.needsUpdate = true;
+  group.add(bushMesh);
+
+  // --- props: crates, barrels, rocks, concrete blocks ---
+  const crateGeo = new THREE.BoxGeometry(1, 1, 1);
+  const crateMat = new THREE.MeshLambertMaterial({ color: 0x7a5c33 });
+  const crates = new THREE.InstancedMesh(crateGeo, crateMat, 46);
+  crates.castShadow = true; crates.receiveShadow = true;
+  let ci = 0;
+  for (let i = 0; i < 46; i++) {
+    let x, z, tries = 0;
+    do { x = rand(-70, 70); z = rand(-70, 70); tries++; } while (tries < 80 && (distToTrench(x, z) < TW + 0.9 || Math.hypot(x, z) < 7));
+    const y = baseHeight(x, z);
+    const s = rand(0.85, 1.25);
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(-0.4, 0.4));
+    m4.compose(v3.set(x, y + s * 0.5, z), q, sc.set(s, s, s));
+    crates.setMatrixAt(ci++, m4);
+    solids.boxes.push({ minx: x - s * 0.62, maxx: x + s * 0.62, minz: z - s * 0.62, maxz: z + s * 0.62, h: y + s, y0: y });
+  }
+  crates.instanceMatrix.needsUpdate = true;
+  group.add(crates);
+
+  const barrelGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.05, 10);
+  const barrels = new THREE.InstancedMesh(barrelGeo, new THREE.MeshLambertMaterial({ color: 0x5c5a44 }), 30);
+  barrels.castShadow = true;
+  for (let i = 0; i < 30; i++) {
+    let x, z, tries = 0;
+    do { x = rand(-75, 75); z = rand(-75, 75); tries++; } while (tries < 80 && (distToTrench(x, z) < TW + 0.8 || Math.hypot(x, z) < 7));
+    const y = baseHeight(x, z);
+    m4.compose(v3.set(x, y + 0.52, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(0, 6)), sc.set(1, 1, 1));
+    barrels.setMatrixAt(i, m4);
+    solids.circles.push({ x, z, r: 0.45, h: y + 1.05 });
+  }
+  barrels.instanceMatrix.needsUpdate = true;
+  group.add(barrels);
+
+  const rockGeo = new THREE.IcosahedronGeometry(0.8, 0);
+  const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshLambertMaterial({ color: 0x6b6b63, flatShading: true }), 60);
+  rocks.castShadow = true; rocks.receiveShadow = true;
+  for (let i = 0; i < 60; i++) {
+    let x, z, tries = 0;
+    do { x = rand(-82, 82); z = rand(-82, 82); tries++; } while (tries < 80 && Math.hypot(x, z) < 6);
+    const y = baseHeight(x, z);
+    const s = rand(0.5, 1.4);
+    q.setFromEuler(new THREE.Euler(rand(0, 3), rand(0, 6), rand(0, 3)));
+    m4.compose(v3.set(x, y + s * 0.35, z), q, sc.set(s, s * 0.8, s));
+    rocks.setMatrixAt(i, m4);
+    solids.circles.push({ x, z, r: s * 0.7, h: y + s * 0.9 });
+  }
+  rocks.instanceMatrix.needsUpdate = true;
+  group.add(rocks);
+
+  // --- sky dome ---
+  const skyGeo = new THREE.SphereGeometry(320, 24, 16);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    toneMapped: false, uniforms: { top: { value: new THREE.Color(0x4f83b4) }, bottom: { value: new THREE.Color(0xdfe3cf) }, sunDir: { value: new THREE.Vector3(-0.55, 0.62, 0.55).normalize() } },
+    vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; varying vec3 vP;
+      void main(){ float h = clamp(vP.y*0.5+0.5,0.0,1.0); vec3 c = mix(bottom, top, pow(h,0.75));
+        float s = pow(max(dot(normalize(vP), normalize(sunDir)),0.0), 220.0);
+        c += vec3(1.0,0.92,0.72)*s*1.4; gl_FragColor = vec4(pow(c, vec3(0.4545)),1.0); }`
+  });
+  const sky = new THREE.Mesh(skyGeo, skyMat);
+  sky.frustumCulled = false;
+  scene.add(sky);
+
+  // --- lights ---
+  const hemi = new THREE.HemisphereLight(0xc6dcf2, 0x5d6440, 1.15);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffe9c4, 3.0);
+  sun.position.set(-55, 78, 55);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 220;
+  sun.shadow.camera.left = -46; sun.shadow.camera.right = 46;
+  sun.shadow.camera.top = 46; sun.shadow.camera.bottom = -46;
+  sun.shadow.bias = -0.0012;
+  scene.add(sun);
+  scene.add(sun.target);
+  scene.fog = new THREE.FogExp2(0xb6bfa8, 0.0138);
+
+  // --- floating dust ---
+  const DUST = 900;
+  const dGeo = new THREE.BufferGeometry();
+  const dPos = new Float32Array(DUST * 3);
+  for (let i = 0; i < DUST; i++) {
+    dPos[i * 3] = rand(-70, 70); dPos[i * 3 + 1] = rand(0.4, 16); dPos[i * 3 + 2] = rand(-70, 70);
+  }
+  dGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
+  const dust = new THREE.Points(dGeo, new THREE.PointsMaterial({ color: 0xd8d2b4, size: 0.11, transparent: true, opacity: 0.35, depthWrite: false, sizeAttenuation: true }));
+  dust.frustumCulled = false;
+  scene.add(dust);
+
+  // ---------- queries ----------
+  function collide(x, z, r) {
+    for (const c of solids.circles) {
+      const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), min = c.r + r;
+      if (d < min && d > 1e-5) { const k = (min - d) / d; x += dx * k; z += dz * k; }
+    }
+    for (const b of solids.boxes) {
+      const cx = clamp(x, b.minx, b.maxx), cz = clamp(z, b.minz, b.maxz);
+      const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz);
+      if (d < r) {
+        if (d > 1e-5) { const k = (r - d) / d; x += dx * k; z += dz * k; }
+        else {
+          const pL = Math.abs(x - b.minx), pR = Math.abs(b.maxx - x), pT = Math.abs(z - b.minz), pB = Math.abs(b.maxz - z);
+          const m = Math.min(pL, pR, pT, pB);
+          if (m === pL) x = b.minx - r; else if (m === pR) x = b.maxx + r; else if (m === pT) z = b.minz - r; else z = b.maxz + r;
+        }
+      }
+    }
+    x = clamp(x, -86, 86); z = clamp(z, -86, 86);
+    return { x, z };
+  }
+
+  // segment vs world: returns distance along segment or Infinity
+  function raycastWorld(o, d, maxDist) {
+    let best = maxDist;
+    // ground / trench profile
+    const step = 0.6;
+    for (let t = 0; t < maxDist; t += step) {
+      const px = o.x + d.x * t, py = o.y + d.y * t, pz = o.z + d.z * t;
+      if (py <= heightAt(px, pz)) { best = Math.min(best, t); break; }
+    }
+    // vertical cylinders (trees, barrels, rocks)
+    for (const c of solids.circles) {
+      const ox = o.x - c.x, oz = o.z - c.z;
+      const a = d.x * d.x + d.z * d.z;
+      if (a < 1e-6) continue;
+      const b = 2 * (ox * d.x + oz * d.z);
+      const cc = ox * ox + oz * oz - c.r * c.r;
+      const disc = b * b - 4 * a * cc;
+      if (disc < 0) continue;
+      const sq = Math.sqrt(disc);
+      for (const tt of [(-b - sq) / (2 * a), (-b + sq) / (2 * a)]) {
+        if (tt > 0.05 && tt < best) {
+          const hy = o.y + d.y * tt;
+          if (hy < c.h) best = tt;
+        }
+      }
+    }
+    // boxes (crates, walls)
+    for (const bx of solids.boxes) {
+      let tmin = 0, tmax = best, hit = true;
+      const p = [o.x, o.y, o.z], dd = [d.x, d.y, d.z];
+      const mn = [bx.minx, bx.y0 ?? -2, bx.minz], mx = [bx.maxx, bx.h, bx.maxz];
+      for (let i = 0; i < 3; i++) {
+        if (Math.abs(dd[i]) < 1e-6) { if (p[i] < mn[i] || p[i] > mx[i]) { hit = false; break; } }
+        else {
+          let t1 = (mn[i] - p[i]) / dd[i], t2 = (mx[i] - p[i]) / dd[i];
+          if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+          tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+          if (tmin > tmax) { hit = false; break; }
+        }
+      }
+      if (hit && tmin > 0.05 && tmin < best) best = tmin;
+    }
+    return best;
+  }
+
+  function lineOfSight(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.001) return true;
+    const d = { x: dx / len, y: dy / len, z: dz / len };
+    const hit = raycastWorld(a, d, len - 0.4);
+    return hit >= len - 0.4;
+  }
+
+  return {
+    group, solids, heightAt, collide, raycastWorld, lineOfSight, sun, dust,
+    spawnPoints: [[-30, -30], [30, -34], [-34, 26], [34, 20], [0, -45], [-6, 34], [40, 44], [-46, -2], [8, -8], [22, 40]]
+  };
+}
