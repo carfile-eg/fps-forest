@@ -13,13 +13,17 @@ const TRENCH_PATHS = [
   [[-13, 9], [17, -22]],
   [[-6, 34], [12, 34]]
 ];
-const SEGS = [];
-for (const path of TRENCH_PATHS) {
-  for (let i = 0; i < path.length - 1; i++) {
-    const [x1, z1] = path[i], [x2, z2] = path[i + 1];
-    SEGS.push({ x1, z1, x2, z2, len: Math.hypot(x2 - x1, z2 - z1), ang: Math.atan2(z2 - z1, x2 - x1) });
+let SEGS = [];
+function buildSegs(paths) {
+  SEGS = [];
+  for (const path of paths) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const [x1, z1] = path[i], [x2, z2] = path[i + 1];
+      SEGS.push({ x1, z1, x2, z2, len: Math.hypot(x2 - x1, z2 - z1), ang: Math.atan2(z2 - z1, x2 - x1) });
+    }
   }
 }
+buildSegs(TRENCH_PATHS);
 const TW = 2.1;          // trench half width
 const TDEPTH = 1.75;
 
@@ -58,14 +62,17 @@ function loadTex(name, rx, ry, srgb) {
   return t;
 }
 
-export function createWorld(scene) {
+export function createWorld(scene, cfg = {}) {
   const group = new THREE.Group();
+  if (cfg.trenchPaths) buildSegs(cfg.trenchPaths);
+  const HALF = (cfg.size || 176) / 2;
+  const TREE_TARGET = cfg.trees || 430;
   scene.add(group);
 
   const solids = { circles: [], boxes: [] };   // circles: {x,z,r,h}; boxes: {minx,maxx,minz,maxz,h}
 
   // --- ground ---
-  const GS = 176, GN = 176;
+  const GS = HALF * 2, GN = cfg.size && cfg.size < 100 ? 120 : 176;
   const gGeo = new THREE.PlaneGeometry(GS, GS, GN, GN);
   gGeo.rotateX(-Math.PI / 2);
   const pos = gGeo.attributes.position;
@@ -147,7 +154,7 @@ export function createWorld(scene) {
   }
 
   // --- trees ---
-  const TREES = 430;
+  const TREES = TREE_TARGET;
   const trunkGeo = new THREE.CylinderGeometry(0.2, 0.36, 6.4, 6);
   trunkGeo.translate(0, 3.2, 0);
   const trunkMat = new THREE.MeshLambertMaterial({ map: loadTex('Bark012_Color.jpg', 2, 3, true), color: 0xc8bda8 });
@@ -163,10 +170,11 @@ export function createWorld(scene) {
   const treePts = [];
   let guard = 0;
   while (ti < TREES && guard++ < 20000) {
-    const x = rand(-84, 84), z = rand(-84, 84);
+    const x = rand(-HALF + 2, HALF - 2), z = rand(-HALF + 2, HALF - 2);
     if (Math.hypot(x, z) < 9) continue;                 // spawn clearing
     const d = distToTrench(x, z);
     if (d < TW + 3.2) continue;                          // keep trenches clear
+    if (cfg.buildings && cfg.buildings.some(b => Math.abs(x - b.x) < b.w / 2 + 4 && Math.abs(z - b.z) < b.d / 2 + 4)) continue;
     let ok = true;
     for (const p of treePts) { if (Math.hypot(p.x - x, p.z - z) < 3.1) { ok = false; break; } }
     if (!ok) continue;
@@ -197,7 +205,7 @@ export function createWorld(scene) {
   let bi = 0;
   for (let i = 0; i < 340; i++) {
     let x, z, tries = 0;
-    do { x = rand(-84, 84); z = rand(-84, 84); tries++; } while (tries < 60 && (distToTrench(x, z) < TW + 1.2 || Math.hypot(x, z) < 6));
+    do { x = rand(-HALF + 2, HALF - 2); z = rand(-HALF + 2, HALF - 2); tries++; } while (tries < 60 && (distToTrench(x, z) < TW + 1.2 || Math.hypot(x, z) < 6));
     const y = baseHeight(x, z);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(0, 6.28));
     const s = rand(0.6, 1.5);
@@ -215,7 +223,7 @@ export function createWorld(scene) {
   let ci = 0;
   for (let i = 0; i < 46; i++) {
     let x, z, tries = 0;
-    do { x = rand(-70, 70); z = rand(-70, 70); tries++; } while (tries < 80 && (distToTrench(x, z) < TW + 0.9 || Math.hypot(x, z) < 7));
+    do { x = rand(-HALF + 6, HALF - 6); z = rand(-HALF + 6, HALF - 6); tries++; } while (tries < 80 && (distToTrench(x, z) < TW + 0.9 || Math.hypot(x, z) < 7));
     const y = baseHeight(x, z);
     const s = rand(0.85, 1.25);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(-0.4, 0.4));
@@ -231,7 +239,7 @@ export function createWorld(scene) {
   barrels.castShadow = true;
   for (let i = 0; i < 30; i++) {
     let x, z, tries = 0;
-    do { x = rand(-75, 75); z = rand(-75, 75); tries++; } while (tries < 80 && (distToTrench(x, z) < TW + 0.8 || Math.hypot(x, z) < 7));
+    do { x = rand(-HALF + 5, HALF - 5); z = rand(-HALF + 5, HALF - 5); tries++; } while (tries < 80 && (distToTrench(x, z) < TW + 0.8 || Math.hypot(x, z) < 7));
     const y = baseHeight(x, z);
     m4.compose(v3.set(x, y + 0.52, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(0, 6)), sc.set(1, 1, 1));
     barrels.setMatrixAt(i, m4);
@@ -246,7 +254,7 @@ export function createWorld(scene) {
   rocks.castShadow = true; rocks.receiveShadow = true;
   for (let i = 0; i < 60; i++) {
     let x, z, tries = 0;
-    do { x = rand(-82, 82); z = rand(-82, 82); tries++; } while (tries < 80 && Math.hypot(x, z) < 6);
+    do { x = rand(-HALF + 3, HALF - 3); z = rand(-HALF + 3, HALF - 3); tries++; } while (tries < 80 && Math.hypot(x, z) < 6);
     const y = baseHeight(x, z);
     const s = rand(0.5, 1.4);
     q.setFromEuler(new THREE.Euler(rand(0, 3), rand(0, 6), rand(0, 3)));
@@ -257,11 +265,79 @@ export function createWorld(scene) {
   rocks.instanceMatrix.needsUpdate = true;
   group.add(rocks);
 
+  // --- buildings (arena) ---
+  if (cfg.buildings) {
+    const concrete = new THREE.MeshLambertMaterial({ map: loadTex('Rock030_Color.jpg', 3, 2, true), color: 0xd8d2c6 });
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0x55524a });
+    const doorMat = new THREE.MeshLambertMaterial({ color: 0x3a352c });
+    for (const b of cfg.buildings) {
+      const y0 = baseHeight(b.x, b.z);
+      const t = 0.4;                       // wall thickness
+      const H = b.h;
+      const addWall = (cx, cz, w, d) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), concrete);
+        m.position.set(cx, y0 + H / 2, cz);
+        m.castShadow = true; m.receiveShadow = true;
+        group.add(m);
+        solids.boxes.push({ minx: cx - w / 2, maxx: cx + w / 2, minz: cz - d / 2, maxz: cz + d / 2, h: y0 + H, y0 });
+      };
+      const gap = b.doorGap || 3.2;
+      // north / south walls (along x), split for a doorway
+      for (const side of [-1, 1]) {
+        const cz = b.z + side * (b.d / 2);
+        if (b.door === (side < 0 ? 'north' : 'south')) {
+          const seg = (b.w - gap) / 2;
+          addWall(b.x - (b.w / 2 - seg / 2), cz, seg, t);
+          addWall(b.x + (b.w / 2 - seg / 2), cz, seg, t);
+          // lintel above the doorway
+          const lintel = new THREE.Mesh(new THREE.BoxGeometry(gap, H - 2.3, t), concrete);
+          lintel.position.set(b.x, y0 + 2.3 + (H - 2.3) / 2, cz);
+          lintel.castShadow = true; group.add(lintel);
+        } else addWall(b.x, cz, b.w, t);
+      }
+      // east / west walls (along z)
+      for (const side of [-1, 1]) {
+        const cx = b.x + side * (b.w / 2);
+        if (b.door === (side < 0 ? 'west' : 'east')) {
+          const seg = (b.d - gap) / 2;
+          addWall(cx, b.z - (b.d / 2 - seg / 2), t, seg);
+          addWall(cx, b.z + (b.d / 2 - seg / 2), t, seg);
+          const lintel = new THREE.Mesh(new THREE.BoxGeometry(t, H - 2.3, gap), concrete);
+          lintel.position.set(cx, y0 + 2.3 + (H - 2.3) / 2, b.z);
+          lintel.castShadow = true; group.add(lintel);
+        } else addWall(cx, b.z, t, b.d);
+      }
+      // roof
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.8, 0.3, b.d + 0.8), roofMat);
+      roof.position.set(b.x, y0 + H + 0.15, b.z);
+      roof.castShadow = true; roof.receiveShadow = true;
+      group.add(roof);
+      // interior pillars + crates
+      for (let i = -1; i <= 1; i += 2) {
+        const px = b.x + i * b.w * 0.25;
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.6, H, 0.6), concrete);
+        pil.position.set(px, y0 + H / 2, b.z);
+        pil.castShadow = true; group.add(pil);
+        solids.boxes.push({ minx: px - 0.35, maxx: px + 0.35, minz: b.z - 0.35, maxz: b.z + 0.35, h: y0 + H, y0 });
+      }
+      for (let i = 0; i < 8; i++) {
+        const cx2 = b.x + rand(-b.w * 0.35, b.w * 0.35), cz2 = b.z + rand(-b.d * 0.3, b.d * 0.3);
+        const cs = rand(0.8, 1.3);
+        const cm = new THREE.Mesh(new THREE.BoxGeometry(cs, cs, cs), crateMat);
+        cm.position.set(cx2, y0 + cs / 2, cz2);
+        cm.rotation.y = rand(-0.4, 0.4);
+        cm.castShadow = true; cm.receiveShadow = true;
+        group.add(cm);
+        solids.boxes.push({ minx: cx2 - cs * 0.6, maxx: cx2 + cs * 0.6, minz: cz2 - cs * 0.6, maxz: cz2 + cs * 0.6, h: y0 + cs, y0 });
+      }
+    }
+  }
+
   // --- sky dome ---
   const skyGeo = new THREE.SphereGeometry(320, 24, 16);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    toneMapped: false, uniforms: { top: { value: new THREE.Color(0x4f83b4) }, bottom: { value: new THREE.Color(0xdfe3cf) }, sunDir: { value: new THREE.Vector3(-0.55, 0.62, 0.55).normalize() } },
+    toneMapped: false, uniforms: { top: { value: new THREE.Color(0x3f6f9e) }, bottom: { value: new THREE.Color(0xe6dfc2) }, sunDir: { value: new THREE.Vector3(-0.55, 0.62, 0.55).normalize() } },
     vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; varying vec3 vP;
       void main(){ float h = clamp(vP.y*0.5+0.5,0.0,1.0); vec3 c = mix(bottom, top, pow(h,0.75));
@@ -273,19 +349,23 @@ export function createWorld(scene) {
   scene.add(sky);
 
   // --- lights ---
-  const hemi = new THREE.HemisphereLight(0xc6dcf2, 0x5d6440, 1.15);
+  const hemi = new THREE.HemisphereLight(0xb4cde6, 0x5a6440, 1.05);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffe9c4, 3.0);
-  sun.position.set(-55, 78, 55);
+  const amb = new THREE.AmbientLight(0x9fb0c4, 0.42);
+  scene.add(amb);
+  const sun = new THREE.DirectionalLight(0xffd9a0, 3.15);
+  sun.position.set(-72, 44, 40);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 220;
   sun.shadow.camera.left = -46; sun.shadow.camera.right = 46;
   sun.shadow.camera.top = 46; sun.shadow.camera.bottom = -46;
-  sun.shadow.bias = -0.0012;
+  sun.shadow.bias = -0.0009;
+  sun.shadow.normalBias = 0.02;
+  sun.shadow.radius = 3;
   scene.add(sun);
   scene.add(sun.target);
-  scene.fog = new THREE.FogExp2(0xb6bfa8, 0.0138);
+  scene.fog = new THREE.FogExp2(0xc3c3a8, 0.0125);
 
   // --- floating dust ---
   const DUST = 900;
@@ -317,7 +397,7 @@ export function createWorld(scene) {
         }
       }
     }
-    x = clamp(x, -86, 86); z = clamp(z, -86, 86);
+    x = clamp(x, -HALF + 2, HALF - 2); z = clamp(z, -HALF + 2, HALF - 2);
     return { x, z };
   }
 
@@ -391,6 +471,6 @@ export function createWorld(scene) {
   return {
     group, solids, heightAt, collide, raycastWorld, lineOfSight, sun, dust,
     setTreeDensity, setFog, setDust, setShadowSize,
-    spawnPoints: [[-30, -30], [30, -34], [-34, 26], [34, 20], [0, -45], [-6, 34], [40, 44], [-46, -2], [8, -8], [22, 40]]
+    spawnPoints: cfg.spawnPoints || [[-30, -30], [30, -34], [-34, 26], [34, 20], [0, -45], [-6, 34], [40, 44], [-46, -2], [8, -8], [22, 40]]
   };
 }
