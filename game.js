@@ -112,6 +112,21 @@ function buildViewModel(kind) {
     add(new THREE.BoxGeometry(0.05, 0.10, 0.07), dark, 0.19, -0.27, -0.42);
     add(new THREE.BoxGeometry(0.03, 0.05, 0.14), metal, 0.19, -0.235, -0.30, 0.35); // bolt handle area
   }
+  // gloved hands gripping the weapon
+  const glove = new THREE.MeshStandardMaterial({ color: 0x2f3529, roughness: 0.85, metalness: 0.05 });
+  const sleeve = new THREE.MeshStandardMaterial({ color: 0x4a5240, roughness: 0.95, metalness: 0 });
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.13), glove);
+  grip.position.set(0.19, -0.28, -0.42);
+  grip.rotation.x = 0.25;
+  const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.26), sleeve);
+  forearm.position.set(0.22, -0.34, -0.26);
+  forearm.rotation.x = 0.35;
+  const front = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.1, 0.15), glove);
+  front.position.set(0.19, -0.235, kind === 'sniper' ? -0.86 : -0.74);
+  const frontArm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.3), sleeve);
+  frontArm.position.set(0.26, -0.28, kind === 'sniper' ? -0.72 : -0.6);
+  frontArm.rotation.set(0.2, -0.35, 0);
+  g.add(grip, forearm, front, frontArm);
   g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.renderOrder = 20; } });
   return g;
 }
