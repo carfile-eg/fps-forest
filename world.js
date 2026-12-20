@@ -375,8 +375,22 @@ export function createWorld(scene) {
     return hit >= len - 0.4;
   }
 
+  function setTreeDensity(f) {
+    const n = Math.max(30, Math.floor(TREES * f));
+    trunkMesh.count = n;
+    leafMesh.count = Math.min(TREES * 3, n * 3);
+    bushMesh.count = Math.max(30, Math.floor(340 * f));
+  }
+  function setFog(d) { if (scene.fog) scene.fog.density = d; }
+  function setDust(f) { dust.material.opacity = 0.35 * f; dust.visible = f > 0.08; }
+  function setShadowSize(n) {
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    sun.shadow.mapSize.set(n, n);
+  }
+
   return {
     group, solids, heightAt, collide, raycastWorld, lineOfSight, sun, dust,
+    setTreeDensity, setFog, setDust, setShadowSize,
     spawnPoints: [[-30, -30], [30, -34], [-34, 26], [34, 20], [0, -45], [-6, 34], [40, 44], [-46, -2], [8, -8], [22, 40]]
   };
 }
