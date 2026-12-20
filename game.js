@@ -54,14 +54,15 @@ scene.add(camera);
 const vmLight = new THREE.PointLight(0xfff2d8, 1.5, 4.5, 2);
 vmLight.position.set(0.35, 0.05, -0.25);
 camera.add(vmLight);
-vm.scale.setScalar(0.9);
-vm.position.set(0.05, -0.05, 0);
+vm.scale.setScalar(0.85);
+vm.position.set(0.09, -0.09, 0.06);
+vm.rotation.y = -0.05;
 const vmModels = [];
 function buildViewModel(kind) {
   const g = new THREE.Group();
   const dark = new THREE.MeshStandardMaterial({ color: 0x22251f, roughness: 0.72, metalness: 0.35 });
   const metal = new THREE.MeshStandardMaterial({ color: 0x41453d, roughness: 0.45, metalness: 0.75 });
-  const wood = new THREE.MeshStandardMaterial({ color: 0x6b4a28, roughness: 0.85, metalness: 0.05 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x4a3018, roughness: 0.9, metalness: 0.05 });
   const tan = new THREE.MeshStandardMaterial({ color: 0x8a7a56, roughness: 0.9, metalness: 0.05 });
   const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m;
@@ -71,7 +72,7 @@ function buildViewModel(kind) {
     add(new THREE.BoxGeometry(0.07, 0.11, 0.44), metal, 0.19, -0.20, -0.62);      // receiver
     add(new THREE.BoxGeometry(0.06, 0.16, 0.10), dark, 0.19, -0.29, -0.55);       // magazine
     add(new THREE.BoxGeometry(0.055, 0.13, 0.09), dark, 0.19, -0.28, -0.40, 0.25); // grip
-    add(new THREE.BoxGeometry(0.065, 0.09, 0.30), wood, 0.19, -0.20, -0.30);      // stock/forend
+    add(new THREE.BoxGeometry(0.06, 0.085, 0.22), wood, 0.19, -0.205, -0.36, -0.04); // forend
     add(new THREE.CylinderGeometry(0.017, 0.017, 0.40, 8), metal, 0.19, -0.185, -0.95, Math.PI / 2);
     add(new THREE.BoxGeometry(0.05, 0.035, 0.16), dark, 0.19, -0.135, -0.70);     // top rail
     add(new THREE.BoxGeometry(0.02, 0.05, 0.02), metal, 0.19, -0.155, -1.14);     // front sight
@@ -82,7 +83,7 @@ function buildViewModel(kind) {
     add(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 8), metal, 0.18, -0.20, -0.76, Math.PI / 2);
     add(new THREE.BoxGeometry(0.04, 0.09, 0.10), dark, 0.18, -0.17, -0.38);
   } else {
-    add(new THREE.BoxGeometry(0.055, 0.09, 0.80), wood, 0.19, -0.20, -0.62);      // long stock
+    add(new THREE.BoxGeometry(0.05, 0.085, 0.52), wood, 0.19, -0.205, -0.62);     // stock
     add(new THREE.CylinderGeometry(0.015, 0.015, 0.66, 8), metal, 0.19, -0.175, -1.28, Math.PI / 2);
     add(new THREE.BoxGeometry(0.045, 0.045, 0.24), dark, 0.19, -0.125, -0.80);    // scope tube
     add(new THREE.CylinderGeometry(0.032, 0.032, 0.035, 10), dark, 0.19, -0.125, -0.92, Math.PI / 2);
@@ -339,8 +340,11 @@ function fire() {
   player.recoilYaw += (Math.random() - 0.5) * kick * 0.01;
   player.trauma = Math.min(1, player.trauma + (w.id === 'sniper' ? 0.35 : 0.1));
 
-  // muzzle smoke
-  if (Math.random() < 0.6) effects.smokePuff(muzzle.x, muzzle.y, muzzle.z, 0.2);
+  // light barrel smoke, pushed away from the eye so it never washes out the view
+  if (Math.random() < 0.35) {
+    const sp = muzzle.clone().addScaledVector(dir, 1.4);
+    effects.smokePuff(sp.x, sp.y, sp.z, 0.12);
+  }
 }
 
 // ---------------------------------------------------------------- loop
