@@ -348,8 +348,8 @@ let last = performance.now(), acc = 0, frames = 0, fpsAvg = 60, lowFpsTime = 0, 
 const clock = new THREE.Clock();
 
 function updatePlayer(dt) {
-  const fwd = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
-  const right = new THREE.Vector3(fwd.z, 0, -fwd.x);
+  const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
   let mx = 0, mz = 0;
   if (keys.KeyW || keys.ArrowUp) mz += 1;
   if (keys.KeyS || keys.ArrowDown) mz -= 1;
@@ -543,10 +543,14 @@ document.addEventListener('visibilitychange', () => {
 window.__dbg = {
   fire: () => fire(),
   state: () => ({ running, weaponIdx, ammo: weaponState[weaponIdx].mag, health: player.health, kills: player.kills, bots: bots.list.map(b => ({ hp: b.hp, alive: b.alive, x: +b.pos.x.toFixed(1), z: +b.pos.z.toFixed(1) })) }),
-  aimAt: (i) => { const b = bots.list[i]; if (!b) return; const dx = b.pos.x - player.pos.x, dz = b.pos.z - player.pos.z; player.yaw = Math.atan2(dx, dz); player.pitch = 0.02; },
+  aimAt: (i) => { const b = bots.list[i]; if (!b) return; const dx = b.pos.x - player.pos.x, dz = b.pos.z - player.pos.z; player.yaw = Math.atan2(-dx, -dz); player.pitch = Math.atan2((b.pos.y + 1.25) - (player.pos.y + 1.62), Math.hypot(dx, dz)); },
   teleport: (x, z) => { player.pos.set(x, world.heightAt(x, z), z); },
   weapon: (i) => switchWeapon(i),
   vm: (v) => { vm.visible = v; },
+  rayBot: (i) => { const b = bots.list[i]; const o = camera.position.clone(); const d = new THREE.Vector3(); camera.getWorldDirection(d);
+    const r = b.rayHit(o, d, 120); const w = world.raycastWorld(o, d, 120);
+    return { bot: r, world: w, dist: +b.pos.distanceTo(player.pos).toFixed(1), camY: +o.y.toFixed(2), botY: +b.pos.y.toFixed(2) }; },
+  bullets: () => bullets.list.length,
   yaw: (v) => { player.yaw = v; },
   scope: () => document.getElementById('scopeBtn').click()
 };
