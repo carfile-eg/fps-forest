@@ -48,6 +48,16 @@ export function heightAt(x, z) {
 }
 
 // ---------- world build ----------
+const TL = new THREE.TextureLoader();
+function loadTex(name, rx, ry, srgb) {
+  const t = TL.load('tex/' + name);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.anisotropy = 4;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export function createWorld(scene) {
   const group = new THREE.Group();
   scene.add(group);
@@ -77,21 +87,13 @@ export function createWorld(scene) {
   }
   gGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   gGeo.computeVertexNormals();
-  const gc = document.createElement('canvas'); gc.width = gc.height = 128;
-  const gx = gc.getContext('2d');
-  gx.fillStyle = '#9a9a9a'; gx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 5200; i++) {
-    const v = 110 + Math.floor(Math.random() * 90);
-    gx.fillStyle = `rgb(${v},${v},${v})`;
-    const r = Math.random() * 2.2 + 0.6;
-    gx.fillRect(Math.random() * 128, Math.random() * 128, r, r);
-  }
-  const groundTex = new THREE.CanvasTexture(gc);
-  groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
-  groundTex.repeat.set(70, 70);
-  groundTex.colorSpace = THREE.SRGBColorSpace;
-  groundTex.anisotropy = 4;
-  const ground = new THREE.Mesh(gGeo, new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTex }));
+  const grassMap = loadTex('Grass005_Color.jpg', 46, 46, true);
+  const grassNrm = loadTex('Grass005_NormalGL.jpg', 46, 46, false);
+  const grassRgh = loadTex('Grass005_Roughness.jpg', 46, 46, false);
+  const ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({
+    vertexColors: true, map: grassMap, normalMap: grassNrm, roughnessMap: grassRgh,
+    roughness: 1, metalness: 0, normalScale: new THREE.Vector2(0.7, 0.7)
+  }));
   ground.receiveShadow = true;
   group.add(ground);
 
@@ -151,15 +153,21 @@ export function createWorld(scene) {
   const TREES = 430;
   const trunkGeo = new THREE.CylinderGeometry(0.2, 0.36, 6.4, 6);
   trunkGeo.translate(0, 3.2, 0);
-  const trunkMat = new THREE.MeshLambertMaterial({ color: 0x4a3b2c });
+  const trunkMat = new THREE.MeshStandardMaterial({
+    map: loadTex('Bark012_Color.jpg', 2, 3, true),
+    normalMap: loadTex('Bark012_NormalGL.jpg', 2, 3, false),
+    roughnessMap: loadTex('Bark012_Roughness.jpg', 2, 3, false),
+    roughness: 1, metalness: 0, color: 0xa89a88
+  });
   const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, TREES);
   trunkMesh.castShadow = true;
   const coneGeo = new THREE.ConeGeometry(1.9, 5.2, 7);
   coneGeo.translate(0, 2.6, 0);
-  const leafMat = new THREE.MeshLambertMaterial({ color: 0x3b5a2b, flatShading: true });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, flatShading: true });
   const leafMesh = new THREE.InstancedMesh(coneGeo, leafMat, TREES * 3);
   leafMesh.castShadow = true;
   let ti = 0, li = 0;
+  const tmpLeaf = new THREE.Color();
   const treePts = [];
   let guard = 0;
   while (ti < TREES && guard++ < 20000) {
@@ -181,12 +189,14 @@ export function createWorld(scene) {
       const cs = s * (1 - k * 0.26);
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(0, 6.28));
       m4.compose(v3.set(x + rand(-0.2, 0.2), y + 3.1 * s + k * 1.9 * s, z + rand(-0.2, 0.2)), q, sc.set(cs, cs, cs));
+      leafMesh.setColorAt(li, tmpLeaf.setHSL(0.27 + Math.random() * 0.04, 0.32 + Math.random() * 0.12, 0.22 + Math.random() * 0.1));
       leafMesh.setMatrixAt(li++, m4);
     }
     ti++;
   }
   trunkMesh.instanceMatrix.needsUpdate = true;
   leafMesh.instanceMatrix.needsUpdate = true;
+  if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true;
   group.add(trunkMesh, leafMesh);
 
   // --- bushes / undergrowth ---
@@ -239,7 +249,13 @@ export function createWorld(scene) {
   group.add(barrels);
 
   const rockGeo = new THREE.IcosahedronGeometry(0.8, 0);
-  const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshLambertMaterial({ color: 0x6b6b63, flatShading: true }), 60);
+  const rockMat = new THREE.MeshStandardMaterial({
+    map: loadTex('Rock030_Color.jpg', 1, 1, true),
+    normalMap: loadTex('Rock030_NormalGL.jpg', 1, 1, false),
+    roughnessMap: loadTex('Rock030_Roughness.jpg', 1, 1, false),
+    roughness: 1, metalness: 0, color: 0x9a978c, flatShading: true
+  });
+  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 60);
   rocks.castShadow = true; rocks.receiveShadow = true;
   for (let i = 0; i < 60; i++) {
     let x, z, tries = 0;
