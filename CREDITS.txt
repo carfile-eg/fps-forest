@@ -1,0 +1,11 @@
+غابة الخنادق — الأصول المستخدمة (كلها CC0 / ملك عام)
+
+الصوت:
+- Gunshots (kurt) — CC0 — https://opengameart.org/content/gunshot-sounds
+  (تسجيلات حقيقية: CZ-52 مسدس، SKS، Mosin، شوزن)
+- Footsteps grass/sand/stone (Fantozzi) — CC0 — https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+- Explosion — CC0 — https://opengameart.org/content/explosion-0
+
+الكود:
+- three.js r160 — MIT — https://threejs.org
+- باقي الجرافيك (الغابة، الخنادق، البوتات، التأثيرات) مبني بالكود من الصفر.
