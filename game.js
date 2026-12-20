@@ -249,25 +249,52 @@ stickZone.addEventListener('mousedown', e => { e.preventDefault(); stickStart(e)
 window.addEventListener('mousemove', e => { if (stick.active && stick.id === 'mouse') stickMove(e); });
 window.addEventListener('mouseup', () => { if (stick.id === 'mouse') stickEnd(); });
 
-// look zone
+// ---- camera look: any drag outside the stick and the buttons turns the camera ----
 const lookZone = document.getElementById('lookZone');
-lookZone.addEventListener('touchstart', e => {
-  const t = e.changedTouches[0];
-  look.active = true; look.id = t.identifier; look.x = t.clientX; look.y = t.clientY;
-}, { passive: true });
-lookZone.addEventListener('touchmove', e => {
-  e.preventDefault();
+const lookIgnore = new Set();
+function shouldIgnoreLook(target) {
+  return !!(target.closest && target.closest('#stickZone, #weaponSlots, .btn, button, #rotFull'));
+}
+function touchById(list, id) { for (const t of list) if (t.identifier === id) return t; return null; }
+
+document.addEventListener('touchstart', e => {
+  if (!running) return;
   for (const t of e.changedTouches) {
-    if (t.identifier !== look.id) continue;
-    const dx = t.clientX - look.x, dy = t.clientY - look.y;
+    if (look.active) continue;
+    if (shouldIgnoreLook(t.target)) continue;
+    look.active = true; look.id = t.identifier;
     look.x = t.clientX; look.y = t.clientY;
-    const sens = scoped ? 0.0012 : 0.0028;
-    player.yaw -= dx * sens;
-    player.pitch = clamp(player.pitch - dy * sens, -1.45, 1.45);
   }
+}, { passive: true });
+
+document.addEventListener('touchmove', e => {
+  if (!running || !look.active) return;
+  const t = touchById(e.changedTouches, look.id);
+  if (!t) return;
+  const dx = t.clientX - look.x, dy = t.clientY - look.y;
+  look.x = t.clientX; look.y = t.clientY;
+  const sens = (scoped ? 0.0016 : 0.0042) * (window.__sens || 1);
+  player.yaw -= dx * sens;
+  player.pitch = clamp(player.pitch - dy * sens, -1.45, 1.45);
+  e.preventDefault();
 }, { passive: false });
-lookZone.addEventListener('touchend', e => {
-  if ([...e.changedTouches].some(t => t.identifier === look.id)) look.active = false;
+
+function endLook(e) {
+  if (look.active && !touchById(e.touches, look.id)) look.active = false;
+}
+document.addEventListener('touchend', endLook, { passive: true });
+document.addEventListener('touchcancel', e => { look.active = false; }, { passive: true });
+
+// desktop: drag with the mouse also turns the camera (when pointer lock is not active)
+let mouseLook = false;
+renderer.domElement.addEventListener('mousedown', e => { if (!isTouch && !document.pointerLockElement) { mouseLook = true; look.x = e.clientX; look.y = e.clientY; } });
+window.addEventListener('mouseup', () => { mouseLook = false; });
+window.addEventListener('mousemove', e => {
+  if (!mouseLook) return;
+  const dx = e.clientX - look.x, dy = e.clientY - look.y;
+  look.x = e.clientX; look.y = e.clientY;
+  player.yaw -= dx * 0.0035;
+  player.pitch = clamp(player.pitch - dy * 0.0035, -1.45, 1.45);
 });
 
 // buttons
@@ -520,7 +547,19 @@ async function boot() {
   tick();
 }
 
+async function goFullscreenLandscape() {
+  try {
+    const el = document.documentElement;
+    if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+  } catch (e) {}
+  try {
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+  } catch (e) {}
+  setTimeout(resize, 300);
+}
+
 function startGame() {
+  goFullscreenLandscape();
   H.start.classList.add('hidden');
   H.hud.classList.remove('hidden');
   H.controls.classList.remove('hidden');
@@ -533,7 +572,8 @@ function startGame() {
 }
 
 document.getElementById('startBtn').addEventListener('click', startGame);
-document.getElementById('startBtn2').addEventListener('click', () => { restart(); if (!isTouch) renderer.domElement.requestPointerLock(); });
+document.getElementById('startBtn2').addEventListener('click', () => { goFullscreenLandscape(); restart(); if (!isTouch) renderer.domElement.requestPointerLock(); });
+document.getElementById('rotFull').addEventListener('click', goFullscreenLandscape);
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { firing = false; }
@@ -552,6 +592,8 @@ window.__dbg = {
     return { bot: r, world: w, dist: +b.pos.distanceTo(player.pos).toFixed(1), camY: +o.y.toFixed(2), botY: +b.pos.y.toFixed(2) }; },
   bullets: () => bullets.list.length,
   diag: () => bullets.diag,
+  yawv: () => +player.yaw.toFixed(3),
+  pitchv: () => +player.pitch.toFixed(3),
   yaw: (v) => { player.yaw = v; },
   scope: () => document.getElementById('scopeBtn').click()
 };
