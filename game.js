@@ -18,14 +18,32 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.18;
+renderer.toneMappingExposure = 1.1;
 app.insertBefore(renderer.domElement, app.firstChild);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(76, window.innerWidth / window.innerHeight, 0.06, 420);
 camera.rotation.order = 'YXZ';
 
-const world = createWorld(scene);
+const MAPS = {
+  arena: {
+    size: 76,
+    trees: 150,
+    trenchPaths: [
+      [[-24, -26], [-24, -8], [-10, 3]],
+      [[10, -28], [10, -10], [26, 0]],
+      [[-24, -8], [10, -10]],
+      [[-8, 22], [16, 22]],
+      [[26, 0], [26, 20]]
+    ],
+    buildings: [{ x: -1, z: 2, w: 20, d: 13, h: 5.6, door: 'south' }],
+    spawnPoints: [[-28, -28], [22, -26], [-26, 22], [26, 18], [0, -30], [-4, 26], [30, 26], [-32, -2]]
+  },
+  forest: { }
+};
+let mapKey = 'arena';
+try { mapKey = localStorage.getItem('fps_map') || 'arena'; } catch (e) {}
+const world = createWorld(scene, MAPS[mapKey] || MAPS.arena);
 const audio = new AudioEngine();
 const effects = new Effects(scene, world);
 const bullets = new Bullets(scene, world, effects, audio);
@@ -514,7 +532,7 @@ function tick() {
   effects.update(dt);
 
   // sun follows player for tight shadow map
-  world.sun.position.set(player.pos.x - 55, 78, player.pos.z + 55);
+  world.sun.position.set(player.pos.x - 72, 44, player.pos.z + 40);
   world.sun.target.position.set(player.pos.x, 0, player.pos.z);
   world.sun.target.updateMatrixWorld();
 
