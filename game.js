@@ -551,6 +551,7 @@ window.__dbg = {
     const r = b.rayHit(o, d, 120); const w = world.raycastWorld(o, d, 120);
     return { bot: r, world: w, dist: +b.pos.distanceTo(player.pos).toFixed(1), camY: +o.y.toFixed(2), botY: +b.pos.y.toFixed(2) }; },
   bullets: () => bullets.list.length,
+  diag: () => bullets.diag,
   yaw: (v) => { player.yaw = v; },
   scope: () => document.getElementById('scopeBtn').click()
 };
