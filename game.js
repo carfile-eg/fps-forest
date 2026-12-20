@@ -340,11 +340,7 @@ function fire() {
   player.recoilYaw += (Math.random() - 0.5) * kick * 0.01;
   player.trauma = Math.min(1, player.trauma + (w.id === 'sniper' ? 0.35 : 0.1));
 
-  // light barrel smoke, pushed away from the eye so it never washes out the view
-  if (Math.random() < 0.35) {
-    const sp = muzzle.clone().addScaledVector(dir, 1.4);
-    effects.smokePuff(sp.x, sp.y, sp.z, 0.12);
-  }
+  // no barrel smoke in the player's sightline (it washed out the view)
 }
 
 // ---------------------------------------------------------------- loop
