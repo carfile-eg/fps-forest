@@ -19,7 +19,7 @@ export class Effects {
     this.pools = {};
     this._makePool('blood', 420, 0x8e1111, 0.13, true);
     this._makePool('dust', 420, 0xb9a684, 0.42, false);
-    this._makePool('smoke', 220, 0x6f6a60, 1.1, false);
+    this._makePool('smoke', 220, 0x6f6a60, 0.55, false);
 
     // ---- tracer pool ----
     this.tracerGeo = new THREE.BoxGeometry(0.045, 0.045, 1);
@@ -116,7 +116,7 @@ export class Effects {
   }
 
   smokePuff(x, y, z, power = 1) {
-    for (let i = 0; i < 6 * power; i++) {
+    for (let i = 0; i < Math.max(2, Math.round(6 * power)); i++) {
       this._emit('smoke', x + rand(-0.6, 0.6), y + rand(0, 0.7), z + rand(-0.6, 0.6),
         rand(-0.5, 0.5), rand(0.4, 1.4), rand(-0.5, 0.5), rand(1.4, 2.8));
     }
