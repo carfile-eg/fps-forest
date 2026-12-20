@@ -136,7 +136,7 @@ export class Bots {
       hp: 100, alive: true, state: 'patrol',
       pos: new THREE.Vector3(sp[0] + rand(-3, 3), 0, sp[1] + rand(-3, 3)),
       yaw: rand(0, 6.28), target: null, waypoint: null,
-      fireCd: rand(0.6, 2), burst: 0, detect: 0, deathTimer: 0, walkPhase: 0,
+      fireCd: rand(1.5, 3.5), burst: 0, detect: 0, deathTimer: 0, walkPhase: 0,
       lastSeen: 0, strafe: Math.random() < 0.5 ? 1 : -1, aimTime: 0
     };
     bot.pos.y = this.world.heightAt(bot.pos.x, bot.pos.z);
@@ -236,11 +236,11 @@ export class Bots {
       // perception
       bot.detect -= dt;
       let canSee = false;
-      if (dist < 70 && bot.detect <= 0) {
+      if (dist < 46 && bot.detect <= 0) {
         canSee = this.world.lineOfSight(eye, target);
         bot.detect = 0.25;
         bot._canSee = canSee;
-      } else canSee = bot._canSee && dist < 70;
+      } else canSee = bot._canSee && dist < 46;
 
       if (canSee) { bot.state = 'combat'; bot.lastSeen = 0; }
       else { bot.lastSeen += dt; if (bot.lastSeen > 3) bot.state = 'patrol'; }
@@ -264,6 +264,7 @@ export class Bots {
         const c = this.world.collide(bot.pos.x, bot.pos.z, 0.4);
         bot.pos.x = c.x; bot.pos.z = c.z;
         bot.walkPhase += dt * 7;
+        bot.aimTime = (bot.aimTime || 0) + dt;
 
         // shooting
         bot.fireCd -= dt;
@@ -280,10 +281,10 @@ export class Bots {
           this.effects.tracer(muzzle, end, 0xffb060);
           this.audio.play('rifle', { vol: 0.55, rate: rand(0.95, 1.05), dist: Math.max(0, dist - 6), pan: clamp(dx / 20, -1, 1) });
 
-          const acc = clamp(0.62 - dist * 0.008 - (player.speed > 3 ? 0.12 : 0), 0.1, 0.6);
-          if (Math.random() < acc) onPlayerHit(rand(7, 13), muzzle);
+          const acc = clamp(0.34 - dist * 0.006 - (player.speed > 3 ? 0.12 : 0) - (player.speed > 1 ? 0.05 : 0), 0.04, 0.3);
+          if (Math.random() < acc) onPlayerHit(rand(5, 9), muzzle);
           bot.burst++;
-          if (bot.burst >= 3 + Math.floor(Math.random() * 4)) { bot.burst = 0; bot.fireCd = rand(0.75, 1.9); }
+          if (bot.burst >= 2 + Math.floor(Math.random() * 3)) { bot.burst = 0; bot.fireCd = rand(1.4, 3.4); }
           else bot.fireCd = rand(0.1, 0.16);
         }
       } else {
