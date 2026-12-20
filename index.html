@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#12160f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>غابة الخنادق</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0b0f0a;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e8e6dc;touch-action:none}
+  canvas{display:block;width:100%;height:100%}
+  #app{position:fixed;inset:0}
+  .hidden{display:none!important}
+
+  /* ---------- HUD ---------- */
+  #hud{position:absolute;inset:0;pointer-events:none;z-index:5}
+  #crosshair{position:absolute;left:50%;top:50%;width:26px;height:26px;transform:translate(-50%,-50%);opacity:.85}
+  #crosshair i{position:absolute;background:#f2f2ea;box-shadow:0 0 3px rgba(0,0,0,.9)}
+  #crosshair i:nth-child(1){left:50%;top:0;width:2px;height:7px;margin-left:-1px}
+  #crosshair i:nth-child(2){left:50%;bottom:0;width:2px;height:7px;margin-left:-1px}
+  #crosshair i:nth-child(3){top:50%;left:0;height:2px;width:7px;margin-top:-1px}
+  #crosshair i:nth-child(4){top:50%;right:0;height:2px;width:7px;margin-top:-1px}
+  #hitmarker{position:absolute;left:50%;top:50%;width:34px;height:34px;transform:translate(-50%,-50%) rotate(45deg);opacity:0;transition:opacity .08s}
+  #hitmarker i{position:absolute;background:#fff;width:3px;height:10px;left:50%;margin-left:-1.5px;border-radius:2px}
+  #hitmarker i:nth-child(1){top:-2px}
+  #hitmarker i:nth-child(2){bottom:-2px}
+  #hitmarker i:nth-child(3){left:-2px;top:50%;margin-top:-5px;width:10px;height:3px;margin-left:0}
+  #hitmarker i:nth-child(4){right:-2px;top:50%;margin-top:-5px;width:10px;height:3px;margin-left:0}
+  #hitmarker.kill i{background:#ff4d3d}
+
+  #topbar{position:absolute;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top)) 14px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .panel{background:rgba(8,12,8,.55);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:7px 11px;backdrop-filter:blur(4px);font-size:13px;line-height:1.5}
+  #healthWrap{display:flex;flex-direction:column;gap:5px;min-width:132px}
+  #healthBar{height:9px;border-radius:6px;background:rgba(255,255,255,.14);overflow:hidden}
+  #healthFill{height:100%;width:100%;background:linear-gradient(90deg,#5fd36a,#9be36a);transition:width .15s}
+  #healthFill.low{background:linear-gradient(90deg,#e04b3a,#f0824b)}
+  #healthNum{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+  #killBox{text-align:left;font-variant-numeric:tabular-nums}
+  #killBox b{font-size:19px;color:#ffd45e}
+  #fps{position:absolute;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);font-size:11px;opacity:.45;font-variant-numeric:tabular-nums}
+
+  #ammoBox{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);text-align:center;font-variant-numeric:tabular-nums}
+  #ammoBox .w{font-size:12px;opacity:.8;letter-spacing:.5px}
+  #ammoBox .n{font-size:30px;font-weight:800;line-height:1.05;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+  #ammoBox .n small{font-size:16px;opacity:.6;font-weight:600}
+  #ammoBox.reloading .n{color:#ffb547}
+  #reloadHint{font-size:11px;color:#ffb547;height:14px}
+
+  /* ---------- touch controls ---------- */
+  #controls{position:absolute;inset:0;z-index:6}
+  #stickZone{position:absolute;left:0;bottom:0;width:46%;height:58%;pointer-events:auto}
+  #stickBase{position:absolute;width:112px;height:112px;border-radius:50%;border:2px solid rgba(255,255,255,.22);background:rgba(255,255,255,.05);left:26px;bottom:calc(26px + env(safe-area-inset-bottom));opacity:.75;transition:opacity .2s}
+  #stickKnob{position:absolute;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.45);left:30px;bottom:calc(30px + env(safe-area-inset-bottom));transition:transform .04s linear}
+  #lookZone{position:absolute;right:0;top:0;width:54%;height:100%;pointer-events:auto}
+  .btn{position:absolute;pointer-events:auto;border-radius:50%;background:rgba(12,18,12,.55);border:1.5px solid rgba(255,255,255,.28);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;backdrop-filter:blur(3px);color:#f0efe6}
+  .btn:active,.btn.on{background:rgba(255,190,60,.35);border-color:#ffc94a}
+  #fireBtn{width:88px;height:88px;right:24px;bottom:calc(112px + env(safe-area-inset-bottom));font-size:15px}
+  #fireBtn:active{background:rgba(255,80,60,.4);border-color:#ff6a4d}
+  #reloadBtn{width:60px;height:60px;right:124px;bottom:calc(40px + env(safe-area-inset-bottom));font-size:12px}
+  #scopeBtn{width:60px;height:60px;right:24px;bottom:calc(24px + env(safe-area-inset-bottom));font-size:12px}
+  #weaponSlots{position:absolute;right:14px;top:calc(74px + env(safe-area-inset-top));display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+  .slot{width:52px;height:44px;border-radius:10px;background:rgba(8,12,8,.55);border:1.5px solid rgba(255,255,255,.16);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;color:#cfcdc2;gap:2px}
+  .slot b{font-size:15px;color:#fff}
+  .slot.active{border-color:#ffc94a;background:rgba(255,201,74,.18);color:#ffd97a}
+
+  /* ---------- overlays ---------- */
+  .screen{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:26px;background:radial-gradient(circle at 50% 40%,rgba(18,26,16,.92),rgba(6,9,6,.97))}
+  .screen h1{font-size:30px;letter-spacing:1px;margin-bottom:6px;color:#ffd97a;text-shadow:0 3px 18px rgba(0,0,0,.9)}
+  .screen p{font-size:14px;line-height:1.85;opacity:.86;max-width:430px}
+  .screen .k{color:#ffd97a;font-weight:700}
+  #startBtn{margin-top:22px;padding:15px 46px;border-radius:14px;border:none;background:linear-gradient(180deg,#ffd45e,#e8a72c);color:#221a05;font-size:18px;font-weight:800;font-family:inherit;box-shadow:0 8px 26px rgba(255,180,50,.35)}
+  #startBtn:active{transform:translateY(1px)}
+  #loadBar{width:210px;height:6px;border-radius:5px;background:rgba(255,255,255,.15);margin-top:18px;overflow:hidden}
+  #loadFill{height:100%;width:0;background:#ffd45e;transition:width .2s}
+  #loadTxt{font-size:12px;opacity:.6;margin-top:9px}
+  #deadStats{font-size:15px;margin:10px 0 4px;color:#ffd97a}
+  #vignette{position:absolute;inset:0;pointer-events:none;z-index:4;opacity:0;transition:opacity .25s;
+    background:radial-gradient(ellipse at center,rgba(120,0,0,0) 42%,rgba(130,0,0,.75) 100%)}
+  #flash{position:absolute;inset:0;pointer-events:none;z-index:4;background:#fff;opacity:0}
+  #scopeOverlay{position:absolute;inset:0;pointer-events:none;z-index:3;display:none;
+    background:radial-gradient(circle at 50% 50%,rgba(0,0,0,0) 30%,rgba(0,0,0,.98) 34%)}
+  #scopeOverlay.on{display:block}
+  #scopeOverlay:after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(0,0,0,.55);transform:translateX(-50%)}
+  #scopeOverlay:before{content:"";position:absolute;top:50%;left:0;right:0;height:1px;background:rgba(0,0,0,.55)}
+  #banner{position:absolute;top:34%;left:0;right:0;text-align:center;font-size:22px;font-weight:800;color:#ffd97a;text-shadow:0 3px 14px #000;opacity:0;transition:opacity .3s;z-index:7;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="vignette"></div>
+  <div id="flash"></div>
+  <div id="scopeOverlay"></div>
+
+  <div id="hud" class="hidden">
+    <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+    <div id="topbar">
+      <div class="panel" id="healthWrap">
+        <div style="display:flex;justify-content:space-between"><span>الصحة</span><span id="healthNum">100</span></div>
+        <div id="healthBar"><div id="healthFill"></div></div>
+      </div>
+      <div class="panel" id="killBox">قتلات <b id="killNum">0</b></div>
+    </div>
+    <div id="fps">--</div>
+    <div id="banner"></div>
+    <div id="ammoBox"><div class="w" id="weaponName">بندقية</div><div class="n"><span id="ammoMag">30</span><small> / <span id="ammoRes">120</span></small></div><div id="reloadHint"></div></div>
+  </div>
+
+  <div id="controls" class="hidden">
+    <div id="stickZone"><div id="stickBase"></div><div id="stickKnob"></div></div>
+    <div id="lookZone"></div>
+    <div class="btn" id="fireBtn">إطلاق</div>
+    <div class="btn" id="reloadBtn">تعمير</div>
+    <div class="btn" id="scopeBtn">تصويب</div>
+    <div id="weaponSlots">
+      <div class="slot active" data-w="0"><b>١</b><span>بندقية</span></div>
+      <div class="slot" data-w="1"><b>٢</b><span>رشاش</span></div>
+      <div class="slot" data-w="2"><b>٣</b><span>سنايبر</span></div>
+    </div>
+  </div>
+
+  <div class="screen" id="loading">
+    <h1>غابة الخنادق</h1>
+    <p>بنجهّز الخريطة…</p>
+    <div id="loadBar"><div id="loadFill"></div></div>
+    <div id="loadTxt">0%</div>
+  </div>
+
+  <div class="screen hidden" id="startScreen">
+    <h1>غابة الخنادق</h1>
+    <p>
+      <span class="k">الشمال (العصا):</span> حركة · <span class="k">الناحية اليمين:</span> لفّ الكاميرا<br>
+      <span class="k">إطلاق:</span> الزر الأحمر · <span class="k">تعمير:</span> زر التعمير<br>
+      <span class="k">الأسلحة:</span> ٣ أسلحة فوق على اليمين<br>
+      <span class="k">الهدف:</span> اقتل البوتات في الغابة والخنادق.
+    </p>
+    <button id="startBtn">ابدأ المعركة</button>
+  </div>
+
+  <div class="screen hidden" id="deadScreen">
+    <h1 style="color:#ff6a4d">انتهت المعركة</h1>
+    <div id="deadStats"></div>
+    <p>الخريطة فيها بوتات تانية مستنياك.</p>
+    <button id="startBtn2">من جديد</button>
+  </div>
+</div>
+<script type="importmap">{"imports":{"three":"./three.module.min.js"}}</script>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
