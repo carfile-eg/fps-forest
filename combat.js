@@ -98,9 +98,9 @@ export class Bullets {
 const BOT_COUNT = 8;
 
 export class Bots {
-  constructor(scene, world, effects, audio, spawns) {
+  constructor(scene, world, effects, audio, spawns, modelFactory = null) {
     this.scene = scene; this.world = world; this.effects = effects; this.audio = audio;
-    this.spawns = spawns;
+    this.spawns = spawns; this.modelFactory = modelFactory;
     this.list = [];
     for (let i = 0; i < BOT_COUNT; i++) this.list.push(this._makeBot(i));
   }
@@ -128,7 +128,13 @@ export class Bots {
     const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.85), gear);
     rifle.position.set(0.18, 1.12, 0.35); g.add(rifle);
     g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-
+    let model = null;
+    if (this.modelFactory) {
+      g.clear();
+      const tint = [0x8f9a7a, 0x7d8a6a, 0x9a8f72, 0x6f7a5f][idx % 4];
+      model = this.modelFactory(tint);
+      if (model) g.add(model.holder);
+    }
     this.scene.add(g);
     const sp = this.spawns[idx % this.spawns.length];
     const bot = {
@@ -137,8 +143,9 @@ export class Bots {
       pos: new THREE.Vector3(sp[0] + rand(-3, 3), 0, sp[1] + rand(-3, 3)),
       yaw: rand(0, 6.28), target: null, waypoint: null,
       fireCd: rand(1.5, 3.5), burst: 0, detect: 0, deathTimer: 0, walkPhase: 0,
-      lastSeen: 0, strafe: Math.random() < 0.5 ? 1 : -1, aimTime: 0
+      lastSeen: 0, strafe: Math.random() < 0.5 ? 1 : -1, aimTime: 0, model
     };
+    if (model) model.play('Idle', 0);
     bot.pos.y = this.world.heightAt(bot.pos.x, bot.pos.z);
     bot.rayHit = (p0, dir, maxT) => this._rayHit(bot, p0, dir, maxT);
     bot.takeDamage = (amt, zone, point, dir, w) => this._takeDamage(bot, amt, zone, point, dir, w);
@@ -151,6 +158,37 @@ export class Bots {
     bot.group.rotation.y = bot.yaw;
   }
 
+  setActiveCount(n) {
+    this.list.forEach((bot, i) => {
+      const on = i < n;
+      bot.disabled = !on;
+      if (!on) { bot.alive = false; bot.group.visible = false; }
+      else if (bot.disabled === false && !bot.alive && bot.hp <= 0) { /* revived by respawn */ }
+    });
+    // bring the first n bots back to life if they were disabled
+    for (let i = 0; i < Math.min(n, this.list.length); i++) {
+      const bot = this.list[i];
+      if (bot.hp <= 0) { bot.hp = 100; bot.alive = true; bot.group.visible = true; bot.group.rotation.set(0, bot.yaw, 0); if (bot.model) { bot.model.mixer.stopAllAction(); bot.model.play('Idle', 0); } }
+      bot.group.visible = true;
+    }
+  }
+
+  attachModels(factory) {
+    this.modelFactory = factory;
+    let i = 0;
+    for (const bot of this.list) {
+      if (bot.model) { i++; continue; }
+      const tint = [0x8f9a7a, 0x7d8a6a, 0x9a8f72, 0x6f7a5f][i % 4];
+      const m = factory(tint);
+      if (!m) return;
+      bot.group.clear();
+      bot.group.add(m.holder);
+      bot.model = m;
+      m.play('Idle', 0);
+      i++;
+    }
+  }
+
   respawn(bot) {
     const sp = this.spawns[Math.floor(Math.random() * this.spawns.length)];
     bot.pos.set(sp[0] + rand(-3, 3), 0, sp[1] + rand(-3, 3));
@@ -159,6 +197,7 @@ export class Bots {
     bot.group.rotation.set(0, bot.yaw, 0);
     bot.group.position.copy(bot.pos);
     bot.group.visible = true;
+    if (bot.model) { bot.model.mixer.stopAllAction(); bot.model.play('Idle', 0); }
   }
 
   // segment vs bot hit zones, evaluated in the bot's local frame
@@ -220,7 +259,9 @@ export class Bots {
 
   update(dt, player, onPlayerHit) {
     for (const bot of this.list) {
+      if (bot.disabled) continue;
       if (!bot.alive) {
+        if (bot.model && bot.deathTimer === 0) bot.model.stop();
         bot.deathTimer += dt;
         const t = Math.min(1, bot.deathTimer * 2.2);
         bot.group.rotation.x = -t * Math.PI * 0.48 * bot.deathDir;
@@ -309,11 +350,16 @@ export class Bots {
       bot.pos.y = this.world.heightAt(bot.pos.x, bot.pos.z);
       bot.group.position.copy(bot.pos);
       bot.group.rotation.y = bot.yaw;
-      // leg animation
-      const sw = Math.sin(bot.walkPhase) * (bot.state === 'combat' ? 0.5 : 0.35);
-      bot.parts.legL.rotation.x = sw;
-      bot.parts.legR.rotation.x = -sw;
-      bot.parts.armL.rotation.x = -sw * 0.5;
+      if (bot.model) {
+        bot.model.mixer.update(dt);
+        if (bot.state === 'combat') bot.model.play('Run', 0.2, 1.0);
+        else bot.model.play('Walk', 0.25, 0.85);
+      } else {
+        const sw = Math.sin(bot.walkPhase) * (bot.state === 'combat' ? 0.5 : 0.35);
+        bot.parts.legL.rotation.x = sw;
+        bot.parts.legR.rotation.x = -sw;
+        bot.parts.armL.rotation.x = -sw * 0.5;
+      }
     }
   }
 }
