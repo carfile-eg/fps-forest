@@ -3,6 +3,8 @@ import { createWorld } from './world.js';
 import { AudioEngine } from './audio.js';
 import { Effects } from './effects.js';
 import { Bullets, Bots, WEAPONS } from './combat.js';
+import { loadSoldier, createSoldier, makeRifleMesh, modelDebug } from './models.js';
+import { PRESETS, settings, loadSettings, saveSettings, detectQuality, initSettingsUI, applyButtonScale } from './settings.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -46,6 +48,8 @@ let weaponIdx = 0;
 let reloading = false, reloadTimer = 0;
 let fireTimer = 0, firing = false, scoped = false, semiLock = false;
 let running = false;
+let camMode = 0; // 0 = first person, 1 = third person
+let playerModel = null;
 
 // ---------------------------------------------------------------- viewmodel
 const vm = new THREE.Group();
@@ -200,6 +204,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Digit2') switchWeapon(1);
   if (e.code === 'Digit3') switchWeapon(2);
   if (e.code === 'ShiftLeft') keys.sprint = true;
+  if (e.code === 'KeyV') toggleCamera();
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'ShiftLeft') keys.sprint = false; });
 renderer.domElement.addEventListener('click', () => { if (running && !isTouch) renderer.domElement.requestPointerLock(); });
@@ -305,6 +310,7 @@ fireBtn.addEventListener('touchend', e => { e.preventDefault(); setFire(false); 
 fireBtn.addEventListener('touchcancel', () => setFire(false));
 fireBtn.addEventListener('mousedown', () => setFire(true));
 fireBtn.addEventListener('mouseup', () => setFire(false));
+document.getElementById('camBtn').addEventListener('click', toggleCamera);
 document.getElementById('reloadBtn').addEventListener('click', startReload);
 document.getElementById('scopeBtn').addEventListener('click', () => {
   scoped = !scoped;
@@ -427,15 +433,32 @@ function updatePlayer(dt) {
   player.recoilPitch = lerp(player.recoilPitch, 0, 1 - Math.pow(0.02, dt));
   player.recoilYaw = lerp(player.recoilYaw, 0, 1 - Math.pow(0.02, dt));
 
-  camera.position.set(player.pos.x + bobX * 0.4, player.pos.y + 1.62 + bobY, player.pos.z);
-  camera.rotation.set(
-    player.pitch + player.recoilPitch + shakePitch,
-    player.yaw + player.recoilYaw + shakeYaw,
-    bobRoll + shakeRoll
-  );
+  const camYaw = player.yaw + player.recoilYaw + shakeYaw;
+  const camPitch = player.pitch + player.recoilPitch + shakePitch;
+  if (camMode === 1 && playerModel) {
+    // third person: pivot behind the shoulder, pulled in if something blocks the view
+    const pivot = new THREE.Vector3(player.pos.x, player.pos.y + 1.55, player.pos.z);
+    const back = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
+    const dist = 3.4;
+    const hit = world.raycastWorld(pivot, back, dist);
+    const use = Math.max(2.0, Math.min(dist, hit - 0.4));
+    camera.position.set(pivot.x + back.x * use, pivot.y + 0.45 - Math.sin(camPitch) * use * 0.8, pivot.z + back.z * use);
+    camera.rotation.set(camPitch, camYaw, bobRoll + shakeRoll);
+    playerModel.holder.position.copy(player.pos);
+    playerModel.holder.rotation.y = camYaw + Math.PI;
+    playerModel.mixer.update(dt);
+    if (player.speed > 3.2) playerModel.play('Run', 0.2, 1.0);
+    else if (player.speed > 0.5) playerModel.play('Walk', 0.25, 0.9);
+    else playerModel.play('Idle', 0.3);
+  } else {
+    camera.position.set(player.pos.x + bobX * 0.4, player.pos.y + 1.62 + bobY, player.pos.z);
+    camera.rotation.set(camPitch, camYaw, bobRoll + shakeRoll);
+  }
 
   // viewmodel sway
-  vm.position.set(bobX * 0.35, bobY * 0.5, 0);
+  vm.visible = camMode === 0;
+  if (playerModel) playerModel.holder.visible = camMode === 1;
+  if (camMode === 0) { vm.position.set(bobX * 0.35, bobY * 0.5, 0); }
   vm.rotation.z = -bobRoll * 1.4;
   vm.rotation.x = lerp(vm.rotation.x, (reloading ? 0.55 : 0) + player.recoilPitch * 0.9, 1 - Math.pow(0.001, dt));
 
@@ -533,8 +556,61 @@ function resize() {
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 250));
 
+function applyPreset(name) {
+  const p = PRESETS[name] || PRESETS.medium;
+  settings.quality = name;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.pixelRatio));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = p.shadows;
+  world.sun.castShadow = p.shadows;
+  if (p.shadows) world.setShadowSize(p.shadowMap);
+  world.setTreeDensity(p.trees);
+  world.setFog(p.fog);
+  world.setDust(p.dust);
+  bots.setActiveCount(p.bots);
+}
+
+function toggleCamera() {
+  camMode = camMode ? 0 : 1;
+  vm.visible = camMode === 0;
+  if (playerModel) playerModel.holder.visible = camMode === 1;
+  if (playerModel) playerModel.holder.visible = camMode === 1;
+  const b = document.getElementById('camBtn');
+  if (b) b.classList.toggle('on', camMode === 1);
+  banner(camMode ? 'منظور تالت' : 'منظور أول', 800);
+}
+
 async function boot() {
   H.loadFill.style.width = '25%'; H.loadTxt.textContent = '٣٥٪';
+  try {
+    await loadSoldier('models/soldier.glb');
+    bots.attachModels((tint) => createSoldier({ tint, height: 1.82 }));
+    playerModel = createSoldier({ tint: 0xb9b39c, height: 1.82 });
+    if (playerModel) {
+      playerModel.holder.visible = false;
+      scene.add(playerModel.holder);
+      const hand = playerModel.handBone();
+      if (hand) {
+        const rifle = makeRifleMesh();
+        rifle.position.set(0, -0.05, 0.05);
+        rifle.rotation.set(Math.PI / 2, 0, 0);
+        hand.add(rifle);
+      }
+    }
+  } catch (e) { console.warn('soldier model failed', e); }
+
+  loadSettings();
+  if (settings.autoQuality) {
+    const d = detectQuality();
+    settings.quality = d.quality;
+    saveSettings();
+    const info = document.getElementById('gpuInfo');
+    if (info) info.textContent = `كشف تلقائي: ${PRESETS[d.quality].label} · كروت ${d.cores} · رام ${d.mem}GB · ${d.gpu.slice(0, 42)}`;
+  }
+  applyPreset(settings.quality);
+  initSettingsUI(applyPreset);
+  applyButtonScale(settings.buttonScale);
+  window.__sens = settings.sensitivity;
   await audio.init(p => {
     H.loadFill.style.width = (35 + p * 60) + '%';
     H.loadTxt.textContent = Math.round(35 + p * 60) + '٪';
@@ -571,6 +647,7 @@ function startGame() {
   if (!isTouch) renderer.domElement.requestPointerLock();
 }
 
+document.getElementById('settingsApply').addEventListener('click', () => document.getElementById('settingsPanel').classList.add('hidden'));
 document.getElementById('startBtn').addEventListener('click', startGame);
 document.getElementById('startBtn2').addEventListener('click', () => { goFullscreenLandscape(); restart(); if (!isTouch) renderer.domElement.requestPointerLock(); });
 document.getElementById('rotFull').addEventListener('click', goFullscreenLandscape);
@@ -592,6 +669,15 @@ window.__dbg = {
     return { bot: r, world: w, dist: +b.pos.distanceTo(player.pos).toFixed(1), camY: +o.y.toFixed(2), botY: +b.pos.y.toFixed(2) }; },
   bullets: () => bullets.list.length,
   diag: () => bullets.diag,
+  botModelInfo: (i) => { const b = bots.list[i]; if (!b || !b.model) return { model: false };
+    const box = new THREE.Box3().setFromObject(b.model.holder);
+    const sz = new THREE.Vector3(); box.getSize(sz);
+    return { model: true, h: +sz.y.toFixed(2), minY: +box.min.y.toFixed(2), botY: +b.pos.y.toFixed(2), topY: +box.max.y.toFixed(2), vis: b.group.visible }; },
+  setView: (y, p) => { player.yaw = y; player.pitch = p; },
+  camMode: () => camMode,
+  modelDebug: () => modelDebug(),
+  tpInfo: () => { if (!playerModel) return null; const box = new THREE.Box3().setFromObject(playerModel.holder); const sz = new THREE.Vector3(); box.getSize(sz);
+    return { holderY: +playerModel.holder.position.y.toFixed(2), minY: +box.min.y.toFixed(2), maxY: +box.max.y.toFixed(2), h: +sz.y.toFixed(2), visible: playerModel.holder.visible, cam: camera.position.toArray().map(v=>+v.toFixed(2)), playerY: +player.pos.y.toFixed(2) }; },
   yawv: () => +player.yaw.toFixed(3),
   pitchv: () => +player.pitch.toFixed(3),
   yaw: (v) => { player.yaw = v; },
