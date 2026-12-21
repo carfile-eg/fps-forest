@@ -57,7 +57,8 @@ const player = {
   vel: new THREE.Vector3(),
   bob: 0, trauma: 0, recoilPitch: 0, recoilYaw: 0, velY: 0, airborne: false, prone: false,
   kills: 0, heads: 0,
-  hurtTimer: 0, regenTimer: 0
+  hurtTimer: 0, regenTimer: 0,
+  medkits: 2, downed: false, downTimer: 0, invuln: 0, vaultTimer: 0
 };
 player.pos.y = world.heightAt(player.pos.x, player.pos.z);
 
@@ -148,6 +149,7 @@ const H = {
   flash: document.getElementById('flash'), scope: document.getElementById('scopeOverlay'),
   banner: document.getElementById('banner'), fps: document.getElementById('fps'),
   crosshair: document.getElementById('crosshair'), dead: document.getElementById('deadScreen'),
+  reviveBtn: document.getElementById('reviveBtn'),
   deadStats: document.getElementById('deadStats'), start: document.getElementById('startScreen'),
   loading: document.getElementById('loading'), loadFill: document.getElementById('loadFill'),
   loadTxt: document.getElementById('loadTxt'), slots: [...document.querySelectorAll('.slot')]
@@ -194,7 +196,8 @@ bots.onHit = (zone, killed, point) => {
 
 // ---------------------------------------------------------------- damage
 function damagePlayer(dmg) {
-  if (!player.alive) return;
+  if (!player.alive || player.downed) return;
+  if (player.invuln > 0) return;
   player.health -= dmg;
   player.hurtTimer = 0.35;
   player.regenTimer = 6;
@@ -202,11 +205,38 @@ function damagePlayer(dmg) {
   H.vignette.style.opacity = Math.min(0.95, 0.25 + (100 - player.health) / 120);
   H.flash.style.opacity = 0.16;
   setTimeout(() => { H.flash.style.opacity = 0; }, 60);
-  if (player.health <= 0) die();
+  if (player.health <= 0) goDown();
+  updateHUD();
+}
+
+function goDown() {
+  if (player.medkits > 0) {
+    player.downed = true; player.downTimer = 5; player.health = 0;
+    player.prone = true;
+    H.reviveBtn.classList.remove('hidden');
+    H.vignette.style.opacity = 0.85;
+    banner('انزلقت! اضغط إحياء', 1200);
+    return;
+  }
+  die();
+}
+
+function revive() {
+  if (!player.downed) return;
+  player.downed = false; player.downTimer = 0;
+  player.medkits -= 1;
+  player.health = 60; player.invuln = 2.2;
+  player.prone = false;
+  H.reviveBtn.classList.add('hidden');
+  H.vignette.style.opacity = 0.25;
+  banner('تم الإحياء', 900);
+  audio.play('step2', { vol: 0.5, rate: 0.8 });
   updateHUD();
 }
 
 function die() {
+  player.downed = false;
+  H.reviveBtn.classList.add('hidden');
   player.alive = false;
   running = false;
   H.deadStats.textContent = `قتلت ${player.kills} بوت · ${player.heads} هيدشوت`;
@@ -216,7 +246,8 @@ function die() {
 }
 
 function restart() {
-  player.health = 100; player.alive = true; player.kills = 0; player.heads = 0;
+  player.health = 100; player.alive = true; player.downed = false; player.downTimer = 0;
+  player.medkits = 2; player.invuln = 0; player.prone = false; player.kills = 0; player.heads = 0;
   player.pos.set(0, 0, 6); player.yaw = Math.PI; player.pitch = 0; player.trauma = 0;
   player.recoilPitch = 0; player.recoilYaw = 0;
   weaponState.forEach((s, i) => { s.mag = WEAPONS[i].mag; s.reserve = WEAPONS[i].reserve; });
@@ -356,6 +387,7 @@ document.getElementById('camBtn').addEventListener('click', toggleCamera);
 document.getElementById('jumpBtn').addEventListener('click', jump);
 document.getElementById('proneBtn').addEventListener('click', toggleProne);
 document.getElementById('smokeBtn').addEventListener('click', throwSmoke);
+document.getElementById('reviveBtn').addEventListener('click', revive);
 document.getElementById('reloadBtn').addEventListener('click', startReload);
 document.getElementById('scopeBtn').addEventListener('click', () => {
   scoped = !scoped;
@@ -503,6 +535,7 @@ function updatePlayer(dt) {
   if (keys.KeyA) mx -= 1;
   if (keys.KeyD) mx += 1;
   if (stick.active) { mx += stick.x; mz -= stick.y; }
+  if (player.downed) { mx = 0; mz = 0; }
   const len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
   const sprint = keys.sprint && mz > 0 && !player.prone ? 1.5 : 1;
@@ -614,6 +647,12 @@ function tick() {
   const dt = Math.min(0.05, clock.getDelta());
   if (!running) { renderer.render(scene, camera); return; }
 
+  if (player.invuln > 0) player.invuln -= dt;
+  if (player.downed) {
+    player.downTimer -= dt;
+    H.reviveBtn.textContent = 'إحياء (' + Math.max(0, Math.ceil(player.downTimer)) + ')';
+    if (player.downTimer <= 0) { player.medkits = 0; die(); }
+  }
   updatePlayer(dt);
 
   // firing
@@ -798,6 +837,8 @@ window.__dbg = {
     return { bot: r, world: w, dist: +b.pos.distanceTo(player.pos).toFixed(1), camY: +o.y.toFixed(2), botY: +b.pos.y.toFixed(2) }; },
   bullets: () => bullets.list.length,
   diag: () => bullets.diag,
+  hurt: (n) => damagePlayer(n),
+  revive: () => revive(),
   crates: () => world.crates.map(c => ({ x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2), s: +c.s.toFixed(2), alive: c.alive, hp: Math.round(c.hp) })),
   ppos: () => ({ x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2), z: +player.pos.z.toFixed(2), vault: +(player.vaultTimer||0).toFixed(2), vy: +(player.velY||0).toFixed(2), air: !!player.airborne, vx: +player.vel.x.toFixed(2) }),
   botModelInfo: (i) => { const b = bots.list[i]; if (!b || !b.model) return { model: false };
