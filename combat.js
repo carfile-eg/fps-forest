@@ -328,6 +328,8 @@ export class Bots {
       else { bot.lastSeen += dt; if (bot.lastSeen > 3) bot.state = 'patrol'; }
 
       if (bot.state === 'combat') {
+        bot._aimT = 1;
+        bot._aimP = Math.atan2((player.pos.y + 1.25) - (bot.pos.y + 1.25), Math.max(2, dist));
         // face player
         const want = Math.atan2(dx, dz);
         let diff = want - bot.yaw;
@@ -351,7 +353,9 @@ export class Bots {
         // shooting
         bot.fireCd -= dt;
         if (canSee && bot.fireCd <= 0) {
-          const muzzle = new THREE.Vector3(bot.pos.x + Math.sin(bot.yaw) * 0.5, bot.pos.y + 1.15, bot.pos.z + Math.cos(bot.yaw) * 0.5);
+          const muzzle = (bot.model && bot.model.muzzleWorld)
+            ? bot.model.muzzleWorld(new THREE.Vector3())
+            : new THREE.Vector3(bot.pos.x + Math.sin(bot.yaw) * 0.35, bot.pos.y + 1.25, bot.pos.z + Math.cos(bot.yaw) * 0.35);
           this.effects.muzzle(muzzle);
           const spreadBase = 0.5 + dist * 0.06;
           const aim = new THREE.Vector3(
@@ -370,6 +374,7 @@ export class Bots {
           else bot.fireCd = rand(0.1, 0.16);
         }
       } else {
+        bot._aimT = 0;
         // patrol
         if (!bot.waypoint || bot.pos.distanceTo(bot.waypoint) < 2.2 || Math.random() < 0.002) {
           const sp2 = this.spawns[Math.floor(Math.random() * this.spawns.length)];
@@ -393,6 +398,7 @@ export class Bots {
       bot.group.rotation.y = bot.yaw;
       if (bot.model) {
         bot.model.mixer.update(dt);
+        if (bot.model.poseAim) bot.model.poseAim(bot._aimT || 0, bot._aimP || 0);
         const spd = bot.state === 'combat' ? 3.1 : 1.7;
         if (bot.state === 'combat') bot.model.play('Run', 0.2, Math.max(0.7, Math.min(1.35, spd / 3.2)));
         else bot.model.play('Walk', 0.25, Math.max(0.65, Math.min(1.3, spd / 1.9)));
