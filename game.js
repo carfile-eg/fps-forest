@@ -789,7 +789,7 @@ async function boot() {
     GUNS = guns;
     world.applyProps(props);
     rebuildViewModels();
-  } catch (e) { console.warn('props/guns failed', e); }
+  } catch (e) { console.warn('props/guns failed: ' + (e && e.message ? e.message : String(e))); }
   H.loadFill.style.width = '35%'; H.loadTxt.textContent = '٤٥٪';
   try {
     await loadSoldier('models/soldier.glb');
