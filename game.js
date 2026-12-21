@@ -55,7 +55,7 @@ const player = {
   yaw: Math.PI, pitch: 0,
   health: 100, alive: true, speed: 0,
   vel: new THREE.Vector3(),
-  bob: 0, trauma: 0, recoilPitch: 0, recoilYaw: 0,
+  bob: 0, trauma: 0, recoilPitch: 0, recoilYaw: 0, velY: 0, airborne: false, prone: false,
   kills: 0, heads: 0,
   hurtTimer: 0, regenTimer: 0
 };
@@ -104,6 +104,11 @@ function buildViewModel(kind) {
     add(new THREE.BoxGeometry(0.05, 0.11, 0.07), dark, 0.18, -0.29, -0.40, 0.2);
     add(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 8), metal, 0.18, -0.20, -0.76, Math.PI / 2);
     add(new THREE.BoxGeometry(0.04, 0.09, 0.10), dark, 0.18, -0.17, -0.38);
+  } else if (kind === 'rpg') {
+    add(new THREE.CylinderGeometry(0.075, 0.075, 0.95, 10), metal, 0.19, -0.19, -0.75, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.11, 0.11, 0.16, 10), dark, 0.19, -0.19, -1.22, Math.PI / 2);
+    add(new THREE.BoxGeometry(0.05, 0.14, 0.08), dark, 0.19, -0.30, -0.62);
+    add(new THREE.BoxGeometry(0.06, 0.07, 0.16), dark, 0.19, -0.115, -0.72);
   } else {
     add(new THREE.BoxGeometry(0.05, 0.085, 0.52), wood, 0.19, -0.205, -0.62);     // stock
     add(new THREE.CylinderGeometry(0.015, 0.015, 0.66, 8), metal, 0.19, -0.175, -1.28, Math.PI / 2);
@@ -236,8 +241,12 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Digit1') switchWeapon(0);
   if (e.code === 'Digit2') switchWeapon(1);
   if (e.code === 'Digit3') switchWeapon(2);
+  if (e.code === 'Digit4') switchWeapon(3);
+  if (e.code === 'KeyG') throwSmoke();
   if (e.code === 'ShiftLeft') keys.sprint = true;
   if (e.code === 'KeyV') toggleCamera();
+  if (e.code === 'Space') jump();
+  if (e.code === 'KeyC') toggleProne();
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'ShiftLeft') keys.sprint = false; });
 renderer.domElement.addEventListener('click', () => { if (running && !isTouch) renderer.domElement.requestPointerLock(); });
@@ -344,6 +353,9 @@ fireBtn.addEventListener('touchcancel', () => setFire(false));
 fireBtn.addEventListener('mousedown', () => setFire(true));
 fireBtn.addEventListener('mouseup', () => setFire(false));
 document.getElementById('camBtn').addEventListener('click', toggleCamera);
+document.getElementById('jumpBtn').addEventListener('click', jump);
+document.getElementById('proneBtn').addEventListener('click', toggleProne);
+document.getElementById('smokeBtn').addEventListener('click', throwSmoke);
 document.getElementById('reloadBtn').addEventListener('click', startReload);
 document.getElementById('scopeBtn').addEventListener('click', () => {
   scoped = !scoped;
@@ -365,6 +377,60 @@ function switchWeapon(i) {
   H.crosshair.style.opacity = 0.85;
   audio.reload('click');
   updateHUD();
+}
+
+const smokeClouds = [];
+const smokeMat = new THREE.MeshBasicMaterial({ color: 0xdadada, transparent: true, opacity: 0.0, depthWrite: false });
+const smokeGeo = new THREE.SphereGeometry(1, 12, 10);
+function throwSmoke() {
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const p = camera.position.clone().addScaledVector(dir, 0.7);
+  const v = dir.clone().multiplyScalar(11);
+  v.y += 3.6;
+  const mesh = new THREE.Mesh(smokeGeo, smokeMat.clone());
+  mesh.position.copy(p);
+  mesh.scale.setScalar(0.3);
+  scene.add(mesh);
+  smokeClouds.push({ pos: p, vel: v, life: 0, landed: false, emit: 0, mesh });
+  audio.reload('click');
+  banner('قنبلة دخان', 700);
+}
+
+function updateSmoke(dt) {
+  for (let i = smokeClouds.length - 1; i >= 0; i--) {
+    const c = smokeClouds[i];
+    c.life += dt;
+    if (!c.landed) {
+      c.vel.y -= 16 * dt;
+      c.pos.addScaledVector(c.vel, dt);
+      const gh = world.heightAt(c.pos.x, c.pos.z);
+      if (c.pos.y <= gh + 0.25) { c.pos.y = gh + 0.25; c.landed = true; }
+      c.mesh.position.copy(c.pos);
+    } else {
+      c.emit -= dt;
+      if (c.emit <= 0) { c.emit = 0.045; effects.smokePuff(c.pos.x + (Math.random() - 0.5) * 2.0, c.pos.y + Math.random() * 1.2, c.pos.z + (Math.random() - 0.5) * 2.0, 1.1); }
+      const grow = Math.min(2.2, 0.5 + c.life * 0.55);
+      c.mesh.scale.setScalar(grow);
+      c.mesh.material.opacity = Math.max(0, Math.min(0.32, c.life * 0.3)) * (c.life > 9 ? Math.max(0, (12 - c.life) / 3) : 1);
+      // never let the cloud sphere swallow the camera (full-screen wash)
+      c.mesh.visible = camera.position.distanceTo(c.mesh.position) > grow * 1.3;
+      if (c.life > 12) { scene.remove(c.mesh); smokeClouds.splice(i, 1); }
+    }
+  }
+}
+
+function jump() {
+  if (player.airborne || player.prone) return;
+  player.velY = 5.4; player.airborne = true;
+  audio.play('step2', { vol: 0.25, rate: 1.2 });
+}
+
+function toggleProne() {
+  player.prone = !player.prone;
+  document.getElementById('proneBtn').classList.toggle('on', player.prone);
+  banner(player.prone ? 'نوم' : 'وقوف', 700);
+  if (playerModel) playerModel.play(player.prone ? 'Idle' : 'Idle', 0.2);
 }
 
 function startReload() {
@@ -424,8 +490,8 @@ function updatePlayer(dt) {
   if (stick.active) { mx += stick.x; mz -= stick.y; }
   const len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
-  const sprint = keys.sprint && mz > 0 ? 1.5 : 1;
-  const speedBase = (scoped ? 1.9 : 4.6) * sprint;
+  const sprint = keys.sprint && mz > 0 && !player.prone ? 1.5 : 1;
+  const speedBase = player.prone ? 1.25 : (scoped ? 1.9 : 4.6) * sprint;
   const wish = new THREE.Vector3(fwd.x * mz + right.x * mx, 0, fwd.z * mz + right.z * mx).multiplyScalar(speedBase);
   player.vel.x = lerp(player.vel.x, wish.x, 1 - Math.pow(0.0008, dt));
   player.vel.z = lerp(player.vel.z, wish.z, 1 - Math.pow(0.0008, dt));
@@ -435,7 +501,15 @@ function updatePlayer(dt) {
   player.pos.x = c.x; player.pos.z = c.z;
 
   const gh = world.heightAt(player.pos.x, player.pos.z);
-  player.pos.y = lerp(player.pos.y, gh, 1 - Math.pow(0.0001, dt));
+  // vertical: gravity, jumping, landing
+  if (player.airborne) {
+    player.velY -= 17 * dt;
+    player.pos.y += player.velY * dt;
+    if (player.pos.y <= gh) { player.pos.y = gh; player.velY = 0; player.airborne = false; player.trauma = Math.min(1, player.trauma + 0.12); }
+  } else {
+    player.pos.y = lerp(player.pos.y, gh, 1 - Math.pow(0.0001, dt));
+    if (gh < player.pos.y - 0.9) { player.airborne = true; player.velY = 0; }
+  }
   player.speed = Math.hypot(player.vel.x, player.vel.z);
 
   // head bob
@@ -484,7 +558,8 @@ function updatePlayer(dt) {
     else if (player.speed > 0.5) playerModel.play('Walk', 0.25, 0.9);
     else playerModel.play('Idle', 0.3);
   } else {
-    camera.position.set(player.pos.x + bobX * 0.4, player.pos.y + 1.62 + bobY, player.pos.z);
+    const eye = player.prone ? 0.62 : 1.62;
+    camera.position.set(player.pos.x + bobX * 0.4, player.pos.y + eye + bobY, player.pos.z);
     camera.rotation.set(camPitch, camYaw, bobRoll + shakeRoll);
   }
 
@@ -545,6 +620,7 @@ function tick() {
   bullets.update(dt, bots.list, player, damagePlayer);
   bots.update(dt, player, damagePlayer);
   effects.update(dt);
+  updateSmoke(dt);
 
   // sun follows player for tight shadow map
   world.sun.position.set(player.pos.x - 72, 44, player.pos.z + 40);
