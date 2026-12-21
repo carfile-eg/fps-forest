@@ -17,9 +17,12 @@ export class Effects {
 
     // ---- particle pools ----
     this.pools = {};
+    this.softTex = radialTexture('rgba(255,255,255,0.92)', 'rgba(255,255,255,0)');
     this._makePool('blood', 420, 0x8e1111, 0.13, true);
-    this._makePool('dust', 420, 0xb9a684, 0.42, false);
-    this._makePool('smoke', 220, 0x6f6a60, 0.55, false);
+    this._makePool('dust', 420, 0xc7b48d, 0.9, false, this.softTex);
+    this._makePool('smoke', 260, 0xe8e8e8, 2.6, false, this.softTex);
+    this._makePool('fire', 200, 0xffa23c, 1.7, true, this.softTex);
+    this._makePool('soot', 160, 0x4c4a46, 2.4, false, this.softTex);
 
     // ---- tracer pool ----
     this.tracerGeo = new THREE.BoxGeometry(0.045, 0.045, 1);
@@ -70,13 +73,14 @@ export class Effects {
     this.shellIdx = 0;
   }
 
-  _makePool(name, count, color, size, additive) {
+  _makePool(name, count, color, size, additive, map = null) {
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(count * 3);
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const mat = new THREE.PointsMaterial({
       color, size, transparent: true, opacity: 0.95, depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, sizeAttenuation: true
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, sizeAttenuation: true,
+      map: map || null, alphaTest: map ? 0.02 : 0, fog: true
     });
     const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false;
@@ -117,8 +121,8 @@ export class Effects {
 
   smokePuff(x, y, z, power = 1) {
     for (let i = 0; i < Math.max(2, Math.round(6 * power)); i++) {
-      this._emit('smoke', x + rand(-0.6, 0.6), y + rand(0, 0.7), z + rand(-0.6, 0.6),
-        rand(-0.5, 0.5), rand(0.4, 1.4), rand(-0.5, 0.5), rand(1.4, 2.8));
+      this._emit('smoke', x + rand(-1.5, 1.5), y + rand(0, 1.1), z + rand(-1.2, 1.2),
+        rand(-0.7, 0.7), rand(0.5, 1.6), rand(-0.7, 0.7), rand(2.2, 3.6));
     }
   }
 
@@ -171,8 +175,19 @@ export class Effects {
   }
 
   explosion(x, y, z) {
-    this.smokePuff(x, y, z, 3);
+    // fireball
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(2, 9);
+      this._emit('fire', x + rand(-0.5, 0.5), y + rand(0, 0.8), z + rand(-0.5, 0.5),
+        Math.cos(a) * sp, rand(1.5, 7), Math.sin(a) * sp, rand(0.35, 0.7));
+    }
+    // sparks / dirt
     this.dustBurst(x, y, z, { x: 0, y: 0, z: 0 }, 3);
+    // soot column that lingers
+    for (let i = 0; i < 12; i++) {
+      this._emit('soot', x + rand(-1.4, 1.4), y + rand(0, 1.2), z + rand(-1.4, 1.4),
+        rand(-1.2, 1.2), rand(1.2, 3.4), rand(-1.2, 1.2), rand(1.8, 3.4));
+    }
     const f = this.flashes[this.flashIdx]; this.flashIdx = (this.flashIdx + 1) % this.flashes.length;
     f.sprite.position.set(x, y + 0.4, z); f.sprite.visible = true;
     f.sprite.material.opacity = 1; f.life = 0.16; f.sprite.scale.setScalar(5);
@@ -185,8 +200,9 @@ export class Effects {
     for (const key in this.pools) {
       const p = this.pools[key];
       const isBlood = key === 'blood';
-      const grav = isBlood ? -11 : key === 'smoke' ? 0.6 : -3.2;
-      const drag = key === 'smoke' ? 0.96 : 0.985;
+      const isSoft = key === 'smoke' || key === 'soot';
+      const grav = isBlood ? -11 : key === 'fire' ? -1.5 : isSoft ? 0.8 : -3.2;
+      const drag = key === 'fire' ? 0.9 : isSoft ? 0.96 : 0.985;
       let any = false;
       for (let i = 0; i < p.count; i++) {
         const o = p.parts[i];
