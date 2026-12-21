@@ -109,11 +109,19 @@ export class Bullets {
                 bot.takeDamage(dmg, 'body', point, dir, b.w);
               }
             }
+            if (this.world.damageProps) {
+              const broken = this.world.damageProps(point, b.w.blastRadius, 260);
+              for (const br of broken) this.effects.debris(br.x, br.y, br.z, br.s * 1.3);
+            }
             if (player.alive) {
               const dp = player.pos.distanceTo(point);
               if (dp < b.w.blastRadius * 0.8) onPlayerHit(b.w.blastDamage * 0.35 * (1 - dp / (b.w.blastRadius * 0.8)));
             }
           } else {
+            if (this.world.damageProps) {
+              const broken = this.world.damageProps(point, 0.08, (b.w.dmg ? b.w.dmg.body : 30) * 3.2);
+              for (const br of broken) this.effects.debris(br.x, br.y, br.z, br.s * 1.4);
+            }
             this.effects.dustBurst(point.x, point.y, point.z, { x: -dir.x, y: 0.4, z: -dir.z }, 0.7);
             if (Math.random() < 0.5) this.effects.decal(point.x, point.z, false, rand(0.25, 0.5));
           }
