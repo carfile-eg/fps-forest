@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { instancedSet } from './props.js';
 
 // ---------- helpers ----------
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -77,8 +78,8 @@ export function createWorld(scene, cfg = {}) {
   gGeo.rotateX(-Math.PI / 2);
   const pos = gGeo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
-  const cGrass = new THREE.Color(0x55683a), cGrass2 = new THREE.Color(0x6b7d45),
-        cDirt = new THREE.Color(0x5b4632), cDark = new THREE.Color(0x3a2f24);
+  const cGrass = new THREE.Color(0x5f6b4c), cGrass2 = new THREE.Color(0x747c5e),
+        cDirt = new THREE.Color(0x605345), cDark = new THREE.Color(0x40392f);
   const tmpC = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
@@ -205,7 +206,7 @@ export function createWorld(scene, cfg = {}) {
     if (!ok) continue;
     const y = baseHeight(x, z);
     const s = rand(0.72, 1.28);
-    treePts.push({ x, z, s });
+    treePts.push({ x, z, s, y });
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(0, 6.28));
     m4.compose(v3.set(x, y - 0.2, z), q, sc.set(s, s * rand(0.9, 1.25), s));
     trunkMesh.setMatrixAt(ti, m4);
@@ -226,7 +227,8 @@ export function createWorld(scene, cfg = {}) {
 
   // --- bushes / undergrowth ---
   const bushGeo = new THREE.ConeGeometry(1.05, 1.5, 6);
-  const bushMesh = new THREE.InstancedMesh(bushGeo, new THREE.MeshLambertMaterial({ color: 0x38552a, flatShading: true }), 340);
+  const bushMesh = new THREE.InstancedMesh(bushGeo, new THREE.MeshLambertMaterial({ color: 0x3d5233, flatShading: true }), 340);
+  const bushPts = [];
   let bi = 0;
   for (let i = 0; i < 340; i++) {
     let x, z, tries = 0;
@@ -236,6 +238,7 @@ export function createWorld(scene, cfg = {}) {
     const s = rand(0.6, 1.5);
     m4.compose(v3.set(x, y + 0.5 * s, z), q, sc.set(s, s, s));
     bushMesh.setMatrixAt(bi++, m4);
+    bushPts.push({ x, y, z, s, ry: rand(0, 6.28) });
   }
   bushMesh.instanceMatrix.needsUpdate = true;
   group.add(bushMesh);
@@ -256,7 +259,7 @@ export function createWorld(scene, cfg = {}) {
     m4.compose(v3.set(x, y + s * 0.5, z), q, sc.set(s, s, s));
     const box = { minx: x - s * 0.62, maxx: x + s * 0.62, minz: z - s * 0.62, maxz: z + s * 0.62, h: y + s, y0: y };
     solids.boxes.push(box);
-    crateList.push({ i: ci, x, z, s, y, box, hp: 48, alive: true });
+    crateList.push({ i: ci, x, z, s, y, ry: rand(-0.4, 0.4), box, hp: 48, alive: true });
     crates.setMatrixAt(ci++, m4);
   }
   crates.instanceMatrix.needsUpdate = true;
@@ -279,6 +282,7 @@ export function createWorld(scene, cfg = {}) {
   const rockGeo = new THREE.IcosahedronGeometry(0.8, 0);
   const rockMat = new THREE.MeshLambertMaterial({ map: loadTex('Rock030_Color.jpg', 1, 1, true), color: 0xbdb9ad, flatShading: true });
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 60);
+  const rockPts = [];
   rocks.castShadow = true; rocks.receiveShadow = true;
   for (let i = 0; i < 60; i++) {
     let x, z, tries = 0;
@@ -288,6 +292,7 @@ export function createWorld(scene, cfg = {}) {
     q.setFromEuler(new THREE.Euler(rand(0, 3), rand(0, 6), rand(0, 3)));
     m4.compose(v3.set(x, y + s * 0.35, z), q, sc.set(s, s * 0.8, s));
     rocks.setMatrixAt(i, m4);
+    rockPts.push({ x, y, z, s, ry: rand(0, 6.28) });
     solids.circles.push({ x, z, r: s * 0.7, h: y + s * 0.9 });
   }
   rocks.instanceMatrix.needsUpdate = true;
@@ -377,11 +382,11 @@ export function createWorld(scene, cfg = {}) {
   scene.add(sky);
 
   // --- lights ---
-  const hemi = new THREE.HemisphereLight(0xc2d2e2, 0x5b6448, 1.15);
+  const hemi = new THREE.HemisphereLight(0xc9d4de, 0x646c52, 1.3);
   scene.add(hemi);
-  const amb = new THREE.AmbientLight(0xa9b6c6, 0.55);
+  const amb = new THREE.AmbientLight(0xa9b6c6, 0.62);
   scene.add(amb);
-  const sun = new THREE.DirectionalLight(0xe8edf5, 2.25);
+  const sun = new THREE.DirectionalLight(0xf2ead8, 2.35);
   sun.position.set(-72, 44, 40);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
@@ -406,6 +411,74 @@ export function createWorld(scene, cfg = {}) {
   const dust = new THREE.Points(dGeo, new THREE.PointsMaterial({ color: 0xd8d2b4, size: 0.11, transparent: true, opacity: 0.35, depthWrite: false, sizeAttenuation: true }));
   dust.frustumCulled = false;
   scene.add(dust);
+
+  // ---------- GLB prop upgrade (runs after the assets finish loading) ----------
+  const UP = new THREE.Vector3(0, 1, 0);
+  const propSets = { trees: [], rocks: [], bushes: [], plant: [], crates: null };
+
+  function buildSets(variantsArr, pts, { castShadow = true, receiveShadow = false, heightOf }) {
+    const nV = variantsArr.length;
+    const buckets = variantsArr.map(() => []);
+    pts.forEach((p, i) => buckets[i % nV].push(p));
+    const made = [];
+    variantsArr.forEach((v, vi) => {
+      const list = buckets[vi];
+      if (!list.length) return;
+      const set = instancedSet(v, list.length, { castShadow, receiveShadow });
+      const sz = new THREE.Vector3();
+      v.box.getSize(sz);
+      const modelH = Math.max(sz.y, 1e-4);
+      list.forEach((p, k) => {
+        const k2 = heightOf(p) / modelH;
+        const qq = new THREE.Quaternion().setFromAxisAngle(UP, p.ry || 0);
+        m4.compose(v3.set(p.x, p.y - v.box.min.y * k2, p.z), qq, sc.set(k2, k2, k2));
+        set.set(k, m4);
+      });
+      set.count(list.length);
+      set.meshes.forEach(mm => group.add(mm));
+      made.push({ set, count: list.length });
+    });
+    return made;
+  }
+
+  function applyProps(A) {
+    if (!A) return false;
+    let did = false;
+    try {
+      if (A.pine && A.pine.length && treePts.length) {
+        propSets.trees = buildSets(A.pine, treePts, { castShadow: true, heightOf: p => 8.2 * p.s });
+        trunkMesh.visible = false; leafMesh.visible = false;
+        did = true;
+      }
+      if (A.bush && A.bush.length && bushPts.length) {
+        propSets.bushes = buildSets(A.bush, bushPts, { castShadow: true, heightOf: p => 0.75 * p.s });
+        bushMesh.visible = false;
+        did = true;
+      }
+      if (A.rock && A.rock.length && rockPts.length) {
+        propSets.rocks = buildSets(A.rock, rockPts, { castShadow: true, receiveShadow: true, heightOf: p => 1.3 * p.s });
+        rocks.visible = false;
+        did = true;
+      }
+      if (A.crate && A.crate.length && crateList.length) {
+        const pts = crateList.map(c => ({ x: c.x, y: c.y, z: c.z, s: c.s, ry: c.ry || 0 }));
+        const sets = buildSets(A.crate, pts, { castShadow: true, receiveShadow: true, heightOf: p => 1.0 * p.s });
+        propSets.crates = sets[0] ? sets[0].set : null;
+        crates.visible = false;
+        did = true;
+      }
+      if (A.plant && A.plant.length) {
+        const pts = [];
+        for (let i = 0; i < 460; i++) {
+          const x = rand(-HALF + 2, HALF - 2), z = rand(-HALF + 2, HALF - 2);
+          if (distToTrench(x, z) < TW + 0.7) continue;
+          pts.push({ x, y: baseHeight(x, z), z, s: rand(0.7, 1.5), ry: rand(0, 6.28) });
+        }
+        propSets.plant = buildSets(A.plant, pts, { castShadow: false, heightOf: p => 0.4 * p.s });
+      }
+    } catch (e) { console.warn('applyProps failed', e); }
+    return did;
+  }
 
   // ---------- queries ----------
   function collide(x, z, r) {
@@ -488,6 +561,8 @@ export function createWorld(scene, cfg = {}) {
     trunkMesh.count = n;
     leafMesh.count = Math.min(TREES * 3, n * 3);
     bushMesh.count = Math.max(30, Math.floor(340 * f));
+    for (const g of propSets.trees) g.set.count(Math.floor(g.count * f));
+    for (const g of propSets.bushes) g.set.count(Math.floor(g.count * f));
   }
   function setFog(d) { if (scene.fog) scene.fog.density = d; }
   // damage destructible crates near a point; returns list of crates broken
@@ -504,6 +579,7 @@ export function createWorld(scene, cfg = {}) {
         c.alive = false;
         crates.setMatrixAt(c.i, _zero);
         crates.instanceMatrix.needsUpdate = true;
+        if (propSets.crates) propSets.crates.zero(c.i);
         const k = solids.boxes.indexOf(c.box);
         if (k >= 0) solids.boxes.splice(k, 1);
         broken.push({ x: c.x, y: c.y + c.s * 0.5, z: c.z, s: c.s });
@@ -541,7 +617,7 @@ export function createWorld(scene, cfg = {}) {
 
   return {
     group, solids, heightAt, collide, raycastWorld, lineOfSight, sun, dust,
-    damageProps, obstacleAhead, crates: crateList,
+    damageProps, obstacleAhead, crates: crateList, applyProps, propSets,
     setTreeDensity, setFog, setDust, setShadowSize,
     spawnPoints: cfg.spawnPoints || [[-30, -30], [30, -34], [-34, 26], [34, 20], [0, -45], [-6, 34], [40, 44], [-46, -2], [8, -8], [22, 40]]
   };
