@@ -91,19 +91,17 @@ function buildViewModel(kind) {
   if (tpl) {
     const m = tpl.make();
     m.rotation.y = Math.PI;                 // muzzle away from the eye
-    m.scale.setScalar(1.0);
-    m.position.set(0.30, -0.34, -1.35);
+    m.scale.setScalar(0.92);
+    m.position.set(0.24, -0.28, -1.22);
     g.add(m);
-    const L = 0.95, H = 0.49;
+    const L = 0.95 * 0.92, H = 0.49 * 0.92;
     const gl = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.10, 0.11), glove);
-    gl.position.set(0.30, -0.34 - H * 0.28, -1.35 + L * 0.20); gl.rotation.x = 0.22;
+    gl.position.set(0.24, -0.28 - H * 0.30, -1.22 + L * 0.22); gl.rotation.x = 0.22;
     const fl = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.085, 0.12), glove);
-    fl.position.set(0.295, -0.34 - H * 0.18, -1.35 - L * 0.24);
-    const sl = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.095, 0.30), sleeve);
-    sl.position.set(0.335, -0.44, -1.10); sl.rotation.set(0.30, -0.10, 0);
-    const fl2 = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.28), sleeve);
-    fl2.position.set(0.36, -0.40, -1.50); fl2.rotation.set(0.26, -0.34, 0);
-    g.add(gl, fl, sl, fl2);
+    fl.position.set(0.235, -0.28 - H * 0.20, -1.22 - L * 0.26);
+    const sl = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.22), sleeve);
+    sl.position.set(0.28, -0.40, -0.92); sl.rotation.set(0.34, -0.10, 0);
+    g.add(gl, fl, sl);
     g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.renderOrder = 20; } });
     return g;
   }
