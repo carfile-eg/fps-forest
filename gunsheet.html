@@ -1,0 +1,29 @@
+<!doctype html><html><body style="margin:0;background:#2b2f2b">
+<canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"./three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from './three.module.min.js';
+import {GLTFLoader} from './GLTFLoader.js';
+const models=['ak47','m4carbine','qassault','akbrodin','rifle','west'];
+const W=1200,H=300, cw=W/models.length;
+const r=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true,preserveDrawingBuffer:true});
+r.setSize(W,H); r.setScissorTest(true);
+r.toneMapping=THREE.ACESFilmicToneMapping; r.toneMappingExposure=1.1;
+const loader=new GLTFLoader();
+for(let i=0;i<models.length;i++){
+  const sc=new THREE.Scene(); sc.background=new THREE.Color(0x2b2f2b);
+  sc.add(new THREE.HemisphereLight(0xffffff,0x445544,2.0));
+  const d=new THREE.DirectionalLight(0xffffff,2.0); d.position.set(2,4,3); sc.add(d);
+  const cam=new THREE.PerspectiveCamera(35,(cw)/H,0.01,50);
+  const g=await new Promise(res=>loader.load('./models/glb/'+models[i]+'.glb',gl=>res(gl.scene),undefined,e=>res(null)));
+  if(g){
+    const box=new THREE.Box3().setFromObject(g); const sz=box.getSize(new THREE.Vector3());
+    const len=Math.max(sz.x,sz.y,sz.z); const s=1/len; g.scale.setScalar(s);
+    const b2=new THREE.Box3().setFromObject(g); const ctr=b2.getCenter(new THREE.Vector3()); g.position.sub(ctr);
+    g.rotation.y=Math.PI/2; sc.add(g);
+    cam.position.set(0,0.12,1.0); cam.lookAt(0,0,0);
+  }
+  r.setViewport(i*cw,0,cw,H); r.setScissor(i*cw,0,cw,H); r.render(sc,cam);
+}
+window.__done=true;
+</script></body></html>
