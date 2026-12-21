@@ -100,8 +100,8 @@ export function instancedSet(variant, capacity, { castShadow = true, receiveShad
 }
 
 const GUN_URLS = {
-  rifle: 'models/glb/ak47.glb',
-  smg: 'models/glb/rifle.glb',
+  rifle: 'models/glb/m4carbine.glb',
+  smg: 'models/glb/m4carbine.glb',
   sniper: 'models/glb/rifle.glb',
   rpg: null
 };
@@ -165,7 +165,7 @@ export async function loadGuns() {
   const guns = {};
   const jobs = Object.entries(GUN_URLS).filter(([, u]) => u);
   await Promise.all(jobs.map(async ([k, u]) => {
-    try { guns[k] = await gunTemplate(u, { length: k === 'sniper' ? 1.15 : k === 'smg' ? 0.72 : 0.95 }); }
+    try { guns[k] = await gunTemplate(u, { length: k === 'sniper' ? 1.12 : k === 'smg' ? 0.74 : 0.95 }); }
     catch (e) { console.warn('gun load failed', k, e); }
   }));
   return guns;
