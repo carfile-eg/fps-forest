@@ -173,13 +173,12 @@ export async function loadGuns() {
 
 export async function loadProps() {
   const dbg = (n, arr) => { if (typeof window !== 'undefined') { window.__names = window.__names || {}; window.__names[n] = arr.map(v => v.name + ':' + v.parts.map(p => (p.mat.map && p.mat.map.name) || '-').join('|')); } };
-  const [pine, tree, crate, rock, bush, plant] = await Promise.all([
+  const [pine, tree, crate, rock, bush] = await Promise.all([
     loadGLB('models/glb/pine_final.glb'),
     loadGLB('models/glb/tree_final.glb'),
     loadGLB('models/glb/crate.glb'),
     loadGLB('models/glb/rock.glb'),
-    loadGLB('models/glb/bushes_final.glb'),
-    loadGLB('models/glb/plant.glb')
+    loadGLB('models/glb/bushes_final.glb')
   ]);
   const out = {
     pine: variants(pine, { desat: 0.22, upright: true, leafTint: 0x7d8a5c }),
