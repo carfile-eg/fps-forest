@@ -4,6 +4,7 @@ import { AudioEngine } from './audio.js';
 import { Effects } from './effects.js';
 import { Bullets, Bots, WEAPONS } from './combat.js';
 import { loadSoldier, createSoldier, makeRifleMesh, modelDebug } from './models.js';
+import { loadProps, loadGuns } from './props.js';
 import { PRESETS, settings, loadSettings, saveSettings, detectQuality, initSettingsUI, applyButtonScale } from './settings.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -18,7 +19,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.22;
 app.insertBefore(renderer.domElement, app.firstChild);
 
 const scene = new THREE.Scene();
@@ -74,15 +75,38 @@ let playerModel = null;
 const vm = new THREE.Group();
 camera.add(vm);
 scene.add(camera);
-const vmLight = new THREE.PointLight(0xfff2d8, 1.5, 4.5, 2);
+const vmLight = new THREE.PointLight(0xfff2d8, 2.6, 5.0, 2);
 vmLight.position.set(0.35, 0.05, -0.25);
 camera.add(vmLight);
 vm.scale.setScalar(0.85);
 vm.position.set(0.09, -0.09, 0.06);
 vm.rotation.y = -0.05;
 const vmModels = [];
+let GUNS = {};
 function buildViewModel(kind) {
   const g = new THREE.Group();
+  const glove = new THREE.MeshStandardMaterial({ color: 0x33382c, roughness: 0.9, metalness: 0.03 });
+  const sleeve = new THREE.MeshStandardMaterial({ color: 0x4d5544, roughness: 0.95, metalness: 0 });
+  const tpl = GUNS[kind];
+  if (tpl) {
+    const m = tpl.make();
+    m.rotation.y = Math.PI;                 // muzzle away from the eye
+    m.scale.setScalar(1.0);
+    m.position.set(0.30, -0.34, -1.35);
+    g.add(m);
+    const L = 0.95, H = 0.49;
+    const gl = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.10, 0.11), glove);
+    gl.position.set(0.30, -0.34 - H * 0.28, -1.35 + L * 0.20); gl.rotation.x = 0.22;
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.085, 0.12), glove);
+    fl.position.set(0.295, -0.34 - H * 0.18, -1.35 - L * 0.24);
+    const sl = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.095, 0.30), sleeve);
+    sl.position.set(0.335, -0.44, -1.10); sl.rotation.set(0.30, -0.10, 0);
+    const fl2 = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.28), sleeve);
+    fl2.position.set(0.36, -0.40, -1.50); fl2.rotation.set(0.26, -0.34, 0);
+    g.add(gl, fl, sl, fl2);
+    g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.renderOrder = 20; } });
+    return g;
+  }
   const dark = new THREE.MeshStandardMaterial({ color: 0x22251f, roughness: 0.72, metalness: 0.35 });
   const metal = new THREE.MeshStandardMaterial({ color: 0x41453d, roughness: 0.45, metalness: 0.75 });
   const wood = new THREE.MeshStandardMaterial({ color: 0x4a3018, roughness: 0.9, metalness: 0.05 });
@@ -119,8 +143,6 @@ function buildViewModel(kind) {
     add(new THREE.BoxGeometry(0.03, 0.05, 0.14), metal, 0.19, -0.235, -0.30, 0.35); // bolt handle area
   }
   // gloved hands gripping the weapon
-  const glove = new THREE.MeshStandardMaterial({ color: 0x2f3529, roughness: 0.85, metalness: 0.05 });
-  const sleeve = new THREE.MeshStandardMaterial({ color: 0x4a5240, roughness: 0.95, metalness: 0 });
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.13), glove);
   grip.position.set(0.19, -0.28, -0.42);
   grip.rotation.x = 0.25;
@@ -137,6 +159,16 @@ function buildViewModel(kind) {
   return g;
 }
 WEAPONS.forEach(w => { const m = buildViewModel(w.id); m.visible = false; vm.add(m); vmModels.push(m); });
+function rebuildViewModels() {
+  WEAPONS.forEach((w, i) => {
+    if (vmModels[i]) vm.remove(vmModels[i]);
+    const m = buildViewModel(w.id);
+    m.visible = false;
+    vm.add(m);
+    vmModels[i] = m;
+  });
+  if (vmModels[weaponIdx]) vmModels[weaponIdx].visible = camMode === 0;
+}
 
 // ---------------------------------------------------------------- HUD refs
 const H = {
@@ -607,6 +639,7 @@ function updatePlayer(dt) {
     playerModel.holder.position.copy(player.pos);
     playerModel.holder.rotation.y = camYaw + Math.PI;
     playerModel.mixer.update(dt);
+    if (playerModel.poseAim) playerModel.poseAim(1, 0);
     if (player.speed > 3.2) playerModel.play('Run', 0.2, 1.0);
     else if (player.speed > 0.5) playerModel.play('Walk', 0.25, 0.9);
     else playerModel.play('Idle', 0.3);
@@ -749,21 +782,23 @@ function toggleCamera() {
 }
 
 async function boot() {
-  H.loadFill.style.width = '25%'; H.loadTxt.textContent = '٣٥٪';
+  H.loadFill.style.width = '20%'; H.loadTxt.textContent = '٢٥٪';
+  // licensed props + gun models first, so the world and the soldiers can use them
+  try {
+    const [props, guns] = await Promise.all([loadProps(), loadGuns()]);
+    GUNS = guns;
+    world.applyProps(props);
+    rebuildViewModels();
+  } catch (e) { console.warn('props/guns failed', e); }
+  H.loadFill.style.width = '35%'; H.loadTxt.textContent = '٤٥٪';
   try {
     await loadSoldier('models/soldier.glb');
-    bots.attachModels((tint) => createSoldier({ tint, height: 1.82 }));
-    playerModel = createSoldier({ tint: 0xb9b39c, height: 1.82 });
+    const gun = GUNS.rifle || null;
+    bots.attachModels((tint) => createSoldier({ tint, height: 1.82, gun }));
+    playerModel = createSoldier({ tint: 0xb9b39c, height: 1.82, gun });
     if (playerModel) {
       playerModel.holder.visible = false;
       scene.add(playerModel.holder);
-      const hand = playerModel.handBone();
-      if (hand) {
-        const rifle = makeRifleMesh();
-        rifle.position.set(0, -0.05, 0.05);
-        rifle.rotation.set(Math.PI / 2, 0, 0);
-        hand.add(rifle);
-      }
     }
   } catch (e) { console.warn('soldier model failed', e); }
 
@@ -853,6 +888,14 @@ window.__dbg = {
   yawv: () => +player.yaw.toFixed(3),
   pitchv: () => +player.pitch.toFixed(3),
   yaw: (v) => { player.yaw = v; },
+  toggleCam: () => toggleCamera(),
+  botPos: (i) => { const b = bots.list[i]; return b ? { x: +b.pos.x.toFixed(1), y: +b.pos.y.toFixed(2), z: +b.pos.z.toFixed(1), state: b.state, aim: (b.model && b.model.aimAmount) ? +b.model.aimAmount().toFixed(2) : -1 } : null; },
+  muzzle: (i) => { const b = bots.list[i]; if (!b || !b.model || !b.model.muzzleWorld) return null; const v = b.model.muzzleWorld(new THREE.Vector3()); return { x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2), distFromBot: +Math.hypot(v.x - b.pos.x, v.z - b.pos.z).toFixed(2) }; },
+  props: () => ({ trees: world.propSets.trees.reduce((a, s) => a + s.count, 0), rocks: world.propSets.rocks.reduce((a, s) => a + s.count, 0), bushes: world.propSets.bushes.reduce((a, s) => a + s.count, 0), crates: world.propSets.crates ? 'glb' : 'cube', guns: Object.keys(GUNS), vm: vmModels.length }),
+  vmTune: (o) => { const m = vmModels[weaponIdx]; if (!m) return null; const g = m.children[0]; if (!g) return null;
+    if (o.ry !== undefined) g.rotation.y = o.ry; if (o.rx !== undefined) g.rotation.x = o.rx; if (o.rz !== undefined) g.rotation.z = o.rz;
+    if (o.x !== undefined) g.position.x = o.x; if (o.y !== undefined) g.position.y = o.y; if (o.z !== undefined) g.position.z = o.z;
+    if (o.s !== undefined) g.scale.setScalar(o.s); return { ry: +g.rotation.y.toFixed(2), rx: +g.rotation.x.toFixed(2), x: +g.position.x.toFixed(2), y: +g.position.y.toFixed(2), z: +g.position.z.toFixed(2), s: +g.scale.x.toFixed(2) }; },
   scope: () => document.getElementById('scopeBtn').click()
 };
 boot();
