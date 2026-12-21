@@ -246,6 +246,7 @@ export function createWorld(scene, cfg = {}) {
   const crates = new THREE.InstancedMesh(crateGeo, crateMat, 46);
   crates.castShadow = true; crates.receiveShadow = true;
   let ci = 0;
+  const crateList = [];
   for (let i = 0; i < 46; i++) {
     let x, z, tries = 0;
     do { x = rand(-HALF + 6, HALF - 6); z = rand(-HALF + 6, HALF - 6); tries++; } while (tries < 80 && (distToTrench(x, z) < TW + 0.9 || Math.hypot(x, z) < 7));
@@ -253,8 +254,10 @@ export function createWorld(scene, cfg = {}) {
     const s = rand(0.85, 1.25);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(-0.4, 0.4));
     m4.compose(v3.set(x, y + s * 0.5, z), q, sc.set(s, s, s));
+    const box = { minx: x - s * 0.62, maxx: x + s * 0.62, minz: z - s * 0.62, maxz: z + s * 0.62, h: y + s, y0: y };
+    solids.boxes.push(box);
+    crateList.push({ i: ci, x, z, s, y, box, hp: 48, alive: true });
     crates.setMatrixAt(ci++, m4);
-    solids.boxes.push({ minx: x - s * 0.62, maxx: x + s * 0.62, minz: z - s * 0.62, maxz: z + s * 0.62, h: y + s, y0: y });
   }
   crates.instanceMatrix.needsUpdate = true;
   group.add(crates);
@@ -487,6 +490,49 @@ export function createWorld(scene, cfg = {}) {
     bushMesh.count = Math.max(30, Math.floor(340 * f));
   }
   function setFog(d) { if (scene.fog) scene.fog.density = d; }
+  // damage destructible crates near a point; returns list of crates broken
+  const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  function damageProps(point, radius, dmg) {
+    const broken = [];
+    for (const c of crateList) {
+      if (!c.alive) continue;
+      const d = Math.hypot(c.x - point.x, c.z - point.z);
+      if (d > radius + c.s * 0.6) continue;
+      const falloff = radius <= 0.001 ? 1 : Math.max(0.25, 1 - d / (radius + c.s * 0.6));
+      c.hp -= dmg * falloff;
+      if (c.hp <= 0) {
+        c.alive = false;
+        crates.setMatrixAt(c.i, _zero);
+        crates.instanceMatrix.needsUpdate = true;
+        const k = solids.boxes.indexOf(c.box);
+        if (k >= 0) solids.boxes.splice(k, 1);
+        broken.push({ x: c.x, y: c.y + c.s * 0.5, z: c.z, s: c.s });
+      }
+    }
+    return broken;
+  }
+
+  // tallest solid directly in front of (x,z) facing yaw, within maxDist
+  function obstacleAhead(x, z, yaw, maxDist, feetY) {
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    let top = -Infinity, found = null;
+    const probe = (px, pz, h, y0) => {
+      if (h <= feetY + 0.15) return;
+      if (y0 !== undefined && y0 > feetY + 1.9) return;
+      if (h > top) { top = h; found = { h, y0 }; }
+    };
+    for (const b of solids.boxes) {
+      const cx = clamp(x + fx * 0.7, b.minx, b.maxx), cz = clamp(z + fz * 0.7, b.minz, b.maxz);
+      if (Math.hypot(x + fx * 0.7 - cx, z + fz * 0.7 - cz) < 0.45) probe(cx, cz, b.h, b.y0);
+      const cx2 = clamp(x + fx * 1.25, b.minx, b.maxx), cz2 = clamp(z + fz * 1.25, b.minz, b.maxz);
+      if (Math.hypot(x + fx * 1.25 - cx2, z + fz * 1.25 - cz2) < 0.45) probe(cx2, cz2, b.h, b.y0);
+    }
+    for (const c of solids.circles) {
+      if (Math.hypot(x + fx * 0.9 - c.x, z + fz * 0.9 - c.z) < c.r + 0.4) probe(c.x, c.z, c.h, undefined);
+    }
+    return found;
+  }
+
   function setDust(f) { dust.material.opacity = 0.35 * f; dust.visible = f > 0.08; }
   function setShadowSize(n) {
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
@@ -495,6 +541,7 @@ export function createWorld(scene, cfg = {}) {
 
   return {
     group, solids, heightAt, collide, raycastWorld, lineOfSight, sun, dust,
+    damageProps, obstacleAhead, crates: crateList,
     setTreeDensity, setFog, setDust, setShadowSize,
     spawnPoints: cfg.spawnPoints || [[-30, -30], [30, -34], [-34, 26], [34, 20], [0, -45], [-6, 34], [40, 44], [-46, -2], [8, -8], [22, 40]]
   };
