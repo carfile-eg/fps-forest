@@ -18,7 +18,13 @@ export const WEAPONS = [
     id: 'sniper', name: 'سنايبر', short: 'سنايبر', sound: 'sniper', auto: false, rpm: 45,
     mag: 5, reserve: 30, reloadTime: 3.1, dmg: { head: 150, body: 120, legs: 50 },
     spread: 0.0012, moveSpread: 0.03, recoil: 3.6, speed: 430, gravity: 9.8, tracer: 0xfff0b0, zoom: 3.4, scope: true
-  }
+  },
+  {
+    id: 'rpg', name: 'آر بي جي', short: 'RPG', sound: 'explosion', auto: false, rpm: 18,
+    mag: 1, reserve: 4, reloadTime: 4.2, dmg: { head: 200, body: 200, legs: 130 },
+    spread: 0.004, moveSpread: 0.02, recoil: 5.5, speed: 55, gravity: 5.5, tracer: 0xffd166, zoom: 1.15,
+    explosive: true, blastRadius: 7, blastDamage: 120
+  },
 ];
 
 // ---------------------------------------------------------------- bullets
@@ -63,6 +69,16 @@ export class Bullets {
           }
           if (hitBot) {
             const point = prev.clone().addScaledVector(dir, hitT);
+            if (b.w.explosive) {
+              this.effects.explosion(point.x, point.y, point.z);
+              this.audio.play('explosion', { vol: 1, rate: 0.95 });
+              for (const bot of bots) {
+                if (!bot.alive) continue;
+                const d = bot.pos.distanceTo(point);
+                if (d < b.w.blastRadius) bot.takeDamage(b.w.blastDamage * (1 - d / b.w.blastRadius), 'body', point, dir, b.w);
+              }
+              dead = true; break;
+            }
             hitBot.takeDamage(b.w.dmg[hitZone], hitZone, point, dir, b.w);
             this.effects.bloodBurst(point.x, point.y, point.z, dir, hitZone === 'head' ? 1.5 : 1);
             this.effects.tracer(prev, point, b.w.tracer);
@@ -82,8 +98,25 @@ export class Bullets {
         if (wh < segLen) {
           const point = prev.clone().addScaledVector(dir, wh);
           this.effects.tracer(prev, point, b.w.tracer);
-          this.effects.dustBurst(point.x, point.y, point.z, { x: -dir.x, y: 0.4, z: -dir.z }, 0.7);
-          if (Math.random() < 0.5) this.effects.decal(point.x, point.z, false, rand(0.25, 0.5));
+          if (b.w.explosive) {
+            this.effects.explosion(point.x, point.y, point.z);
+            this.audio.play('explosion', { vol: 1, rate: 0.95 });
+            for (const bot of bots) {
+              if (!bot.alive) continue;
+              const d = bot.pos.distanceTo(point);
+              if (d < b.w.blastRadius) {
+                const dmg = b.w.blastDamage * (1 - d / b.w.blastRadius);
+                bot.takeDamage(dmg, 'body', point, dir, b.w);
+              }
+            }
+            if (player.alive) {
+              const dp = player.pos.distanceTo(point);
+              if (dp < b.w.blastRadius * 0.8) onPlayerHit(b.w.blastDamage * 0.35 * (1 - dp / (b.w.blastRadius * 0.8)));
+            }
+          } else {
+            this.effects.dustBurst(point.x, point.y, point.z, { x: -dir.x, y: 0.4, z: -dir.z }, 0.7);
+            if (Math.random() < 0.5) this.effects.decal(point.x, point.z, false, rand(0.25, 0.5));
+          }
           dead = true; break;
         }
         b.pos.copy(next);
