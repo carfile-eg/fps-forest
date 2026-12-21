@@ -21,8 +21,13 @@ export async function loadSoldier(url = 'models/soldier.glb') {
 export function hasSoldier() { return !!template; }
 export function modelDebug() { return { baseHeight, scaleSample: 1.82 / baseHeight, foot: template ? template.userData.footOffset : null }; }
 
+const _UP = new THREE.Vector3(0, 1, 0);
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+
 // builds one animated soldier; tint shifts the uniform colour so squads differ
-export function createSoldier({ tint = null, height = 1.8, shadows = true } = {}) {
+// gun: a template from props.gunTemplate() - when given the soldier carries it in his hands
+export function createSoldier({ tint = null, height = 1.8, shadows = true, gun = null } = {}) {
   if (!template) return null;
   const root = cloneSkeleton(template.scene);
   const s = height / baseHeight;
@@ -60,7 +65,6 @@ export function createSoldier({ tint = null, height = 1.8, shadows = true } = {}
     current = a;
   }
   function stop() { if (current) { current.stop(); current = null; } }
-  // returns the bone used to attach a weapon
   function handBone() {
     let bone = null;
     root.traverse(o => {
@@ -70,10 +74,58 @@ export function createSoldier({ tint = null, height = 1.8, shadows = true } = {}
     });
     return bone;
   }
-  return { holder, root, mixer, actions, play, stop, handBone, height };
+
+  // arm bones used for the aiming pose
+  const bones = {};
+  root.traverse(o => {
+    const n = (o.name || '').toLowerCase();
+    if (!bones.rArm && n.includes('rightarm')) bones.rArm = o;
+    else if (!bones.rFore && n.includes('rightforearm')) bones.rFore = o;
+    else if (!bones.lArm && n.includes('leftarm')) bones.lArm = o;
+    else if (!bones.lFore && n.includes('leftforearm')) bones.lFore = o;
+  });
+
+  let weaponPivot = null, muzzleMarker = null, gunLen = 0;
+  if (gun) {
+    const g = gun.make();
+    weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.2, 1.24, 0.1);
+    weaponPivot.rotation.set(0.6, 0, 0);
+    weaponPivot.add(g);
+    holder.add(weaponPivot);
+    gunLen = gun.length;
+    muzzleMarker = new THREE.Object3D();
+    muzzleMarker.position.set(0, 0, gun.muzzleZ);
+    weaponPivot.add(muzzleMarker);
+  }
+  const _out = new THREE.Vector3();
+  function muzzleWorld(out) {
+    if (!muzzleMarker) {
+      out.copy(holder.position);
+      out.y += 1.25;
+      return out;
+    }
+    return muzzleMarker.getWorldPosition(out || _out);
+  }
+  // t = 0 lowered, 1 aiming at the target; pitch > 0 means target is above
+  let aimT = 0;
+  function poseAim(t, pitch = 0) {
+    if (!weaponPivot) return;
+    const k = Math.max(0, Math.min(1, t));
+    aimT = k;
+    weaponPivot.rotation.x = 0.6 * (1 - k) - Math.max(-0.6, Math.min(0.6, pitch)) * k;
+    if (k <= 0.02) return;
+    if (bones.rArm) bones.rArm.quaternion.multiply(_q.setFromEuler(_e.set(-1.28 * k, 0.12 * k, 0.18 * k)));
+    if (bones.rFore) bones.rFore.quaternion.multiply(_q.setFromEuler(_e.set(-0.85 * k, 0, 0)));
+    if (bones.lArm) bones.lArm.quaternion.multiply(_q.setFromEuler(_e.set(-1.2 * k, 0, -0.38 * k)));
+    if (bones.lFore) bones.lFore.quaternion.multiply(_q.setFromEuler(_e.set(-0.95 * k, 0, 0.45 * k)));
+  }
+  function aimAmount() { return aimT; }
+
+  return { holder, root, mixer, actions, play, stop, handBone, height, weaponPivot, muzzleWorld, poseAim, aimAmount, gunLen, bones };
 }
 
-// simple low-poly rifle that can hang from a hand bone in third person
+// simple low-poly rifle that can hang from a hand bone when no glb gun is loaded
 export function makeRifleMesh() {
   const g = new THREE.Group();
   const dark = new THREE.MeshLambertMaterial({ color: 0x24261f });
