@@ -4,7 +4,7 @@ import { AudioEngine } from './audio.js';
 import { Effects } from './effects.js';
 import { Bullets, Bots, WEAPONS } from './combat.js';
 import { loadSoldier, createSoldier, makeRifleMesh, modelDebug } from './models.js';
-import { loadProps, loadGuns } from './props.js';
+import { loadProps, loadGuns, gunTemplate } from './props.js';
 import { PRESETS, settings, loadSettings, saveSettings, detectQuality, initSettingsUI, applyButtonScale } from './settings.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -75,7 +75,7 @@ let playerModel = null;
 const vm = new THREE.Group();
 camera.add(vm);
 scene.add(camera);
-const vmLight = new THREE.PointLight(0xfff2d8, 2.6, 5.0, 2);
+const vmLight = new THREE.PointLight(0xfff2d8, 0.75, 5.0, 2);
 vmLight.position.set(0.35, 0.05, -0.25);
 camera.add(vmLight);
 vm.scale.setScalar(0.85);
@@ -91,17 +91,40 @@ function buildViewModel(kind) {
   if (tpl) {
     const m = tpl.make();
     m.rotation.y = Math.PI;                 // muzzle away from the eye
-    m.scale.setScalar(0.92);
-    m.position.set(0.24, -0.28, -1.22);
+    m.scale.setScalar(1.15);
+    m.position.set(0.30, -0.30, -1.02);
     g.add(m);
-    const L = 0.95 * 0.92, H = 0.49 * 0.92;
-    const gl = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.10, 0.11), glove);
-    gl.position.set(0.24, -0.28 - H * 0.30, -1.22 + L * 0.22); gl.rotation.x = 0.22;
-    const fl = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.085, 0.12), glove);
-    fl.position.set(0.235, -0.28 - H * 0.20, -1.22 - L * 0.26);
-    const sl = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.22), sleeve);
-    sl.position.set(0.28, -0.40, -0.92); sl.rotation.set(0.34, -0.10, 0);
-    g.add(gl, fl, sl);
+    const gloveMat = new THREE.MeshStandardMaterial({ color: 0x3b3a2c, roughness: 0.9, metalness: 0.02 });
+    const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x1b1e17, roughness: 0.98, metalness: 0 });
+    const hand = (mirror) => {
+      const h = new THREE.Group();
+      h.add(new THREE.Mesh(new THREE.BoxGeometry(0.060, 0.090, 0.088), gloveMat));
+      for (let i = 0; i < 4; i++) {
+        const f = new THREE.Mesh(new THREE.BoxGeometry(0.017, 0.070, 0.021), gloveMat);
+        f.position.set(-0.023 + i * 0.015, -0.038, 0.047);
+        f.rotation.x = 0.95;
+        h.add(f);
+      }
+      const th = new THREE.Mesh(new THREE.BoxGeometry(0.021, 0.062, 0.021), gloveMat);
+      th.position.set(mirror ? -0.039 : 0.039, 0.014, 0.014);
+      th.rotation.set(0.35, 0, mirror ? -0.75 : 0.75);
+      h.add(th);
+      return h;
+    };
+    const rh = hand(false);
+    rh.position.set(0.058, -0.098, -0.150);
+    rh.rotation.set(-0.15, 0.15, -0.25);
+    m.add(rh);
+    const lh = hand(true);
+    lh.position.set(0.052, -0.082, 0.205);
+    lh.rotation.set(-0.1, 0.12, -0.25);
+    m.add(lh);
+    const rs = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.062, 0.20), sleeveMat);
+    rs.position.set(0.02, -0.085, -0.30); rs.rotation.set(-0.26, 0.05, 0.06);
+    m.add(rs);
+    const ls = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.058, 0.22), sleeveMat);
+    ls.position.set(-0.055, -0.062, 0.09); ls.rotation.set(-0.2, 0.34, 0);
+    m.add(ls);
     g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.renderOrder = 20; } });
     return g;
   }
@@ -890,6 +913,8 @@ window.__dbg = {
   botPos: (i) => { const b = bots.list[i]; return b ? { x: +b.pos.x.toFixed(1), y: +b.pos.y.toFixed(2), z: +b.pos.z.toFixed(1), state: b.state, aim: (b.model && b.model.aimAmount) ? +b.model.aimAmount().toFixed(2) : -1 } : null; },
   muzzle: (i) => { const b = bots.list[i]; if (!b || !b.model || !b.model.muzzleWorld) return null; const v = b.model.muzzleWorld(new THREE.Vector3()); return { x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2), distFromBot: +Math.hypot(v.x - b.pos.x, v.z - b.pos.z).toFixed(2) }; },
   props: () => ({ trees: world.propSets.trees.reduce((a, s) => a + s.count, 0), rocks: world.propSets.rocks.reduce((a, s) => a + s.count, 0), bushes: world.propSets.bushes.reduce((a, s) => a + s.count, 0), crates: world.propSets.crates ? 'glb' : 'cube', guns: Object.keys(GUNS), vm: vmModels.length }),
+  vmLight: (i) => { vmLight.intensity = i; return i; },
+  setGun: async (url, len) => { const t = await gunTemplate(url, { length: len || 0.95 }); GUNS.rifle = t; GUNS.smg = t; rebuildViewModels(); return t.size; },
   vmTune: (o) => { const m = vmModels[weaponIdx]; if (!m) return null; const g = m.children[0]; if (!g) return null;
     if (o.ry !== undefined) g.rotation.y = o.ry; if (o.rx !== undefined) g.rotation.x = o.rx; if (o.rz !== undefined) g.rotation.z = o.rz;
     if (o.x !== undefined) g.position.x = o.x; if (o.y !== undefined) g.position.y = o.y; if (o.z !== undefined) g.position.z = o.z;
