@@ -427,11 +427,11 @@ function jump() {
   const feet = player.pos.y;
   const ob = world.obstacleAhead ? world.obstacleAhead(player.pos.x, player.pos.z, player.yaw, 1.4, feet) : null;
   if (ob && ob.h - feet > 0.3 && ob.h - feet < 1.75) {
-    const rise = ob.h - feet + 0.55;
+    const rise = Math.max(1.5, ob.h - feet + 0.75);
     player.velY = Math.sqrt(2 * 17 * rise);
-    player.vaultTimer = 0.5;
+    player.vaultTimer = 0.62;
     const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-    player.vel.x += fwd.x * 3.2; player.vel.z += fwd.z * 3.2;
+    player.vel.x = fwd.x * 6.4; player.vel.z = fwd.z * 6.4;
     player.airborne = true;
     banner('تخطي', 600);
     audio.play('step2', { vol: 0.4, rate: 0.9 });
@@ -508,8 +508,10 @@ function updatePlayer(dt) {
   const sprint = keys.sprint && mz > 0 && !player.prone ? 1.5 : 1;
   const speedBase = player.prone ? 1.25 : (scoped ? 1.9 : 4.6) * sprint;
   const wish = new THREE.Vector3(fwd.x * mz + right.x * mx, 0, fwd.z * mz + right.z * mx).multiplyScalar(speedBase);
-  player.vel.x = lerp(player.vel.x, wish.x, 1 - Math.pow(0.0008, dt));
-  player.vel.z = lerp(player.vel.z, wish.z, 1 - Math.pow(0.0008, dt));
+  if (!(player.vaultTimer > 0)) {
+    player.vel.x = lerp(player.vel.x, wish.x, 1 - Math.pow(0.0008, dt));
+    player.vel.z = lerp(player.vel.z, wish.z, 1 - Math.pow(0.0008, dt));
+  }
   player.pos.x += player.vel.x * dt;
   player.pos.z += player.vel.z * dt;
   if (player.vaultTimer > 0) player.vaultTimer -= dt;
@@ -797,7 +799,7 @@ window.__dbg = {
   bullets: () => bullets.list.length,
   diag: () => bullets.diag,
   crates: () => world.crates.map(c => ({ x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2), s: +c.s.toFixed(2), alive: c.alive, hp: Math.round(c.hp) })),
-  ppos: () => ({ x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2), z: +player.pos.z.toFixed(2), vault: +(player.vaultTimer||0).toFixed(2) }),
+  ppos: () => ({ x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2), z: +player.pos.z.toFixed(2), vault: +(player.vaultTimer||0).toFixed(2), vy: +(player.velY||0).toFixed(2), air: !!player.airborne, vx: +player.vel.x.toFixed(2) }),
   botModelInfo: (i) => { const b = bots.list[i]; if (!b || !b.model) return { model: false };
     const box = new THREE.Box3().setFromObject(b.model.holder);
     const sz = new THREE.Vector3(); box.getSize(sz);
