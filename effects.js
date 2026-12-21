@@ -23,6 +23,7 @@ export class Effects {
     this._makePool('smoke', 260, 0xe8e8e8, 2.6, false, this.softTex);
     this._makePool('fire', 200, 0xffa23c, 1.7, true, this.softTex);
     this._makePool('soot', 160, 0x4c4a46, 2.4, false, this.softTex);
+    this._makePool('wood', 180, 0x8a6636, 0.13, false);
 
     // ---- tracer pool ----
     this.tracerGeo = new THREE.BoxGeometry(0.045, 0.045, 1);
@@ -174,6 +175,15 @@ export class Effects {
     s.life = 2.2;
   }
 
+  debris(x, y, z, power = 1) {
+    for (let i = 0; i < Math.round(16 * power); i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(1.5, 6) * power;
+      this._emit('wood', x + rand(-0.4, 0.4), y + rand(-0.3, 0.4), z + rand(-0.4, 0.4),
+        Math.cos(a) * sp, rand(1.5, 5.5), Math.sin(a) * sp, rand(0.8, 1.6));
+    }
+    this.dustBurst(x, y, z, { x: 0, y: 1, z: 0 }, power * 0.45);
+  }
+
   explosion(x, y, z) {
     // fireball
     for (let i = 0; i < 26; i++) {
@@ -201,7 +211,7 @@ export class Effects {
       const p = this.pools[key];
       const isBlood = key === 'blood';
       const isSoft = key === 'smoke' || key === 'soot';
-      const grav = isBlood ? -11 : key === 'fire' ? -1.5 : isSoft ? 0.8 : -3.2;
+      const grav = isBlood ? -11 : key === 'wood' ? -14 : key === 'fire' ? -1.5 : isSoft ? 0.8 : -3.2;
       const drag = key === 'fire' ? 0.9 : isSoft ? 0.96 : 0.985;
       let any = false;
       for (let i = 0; i < p.count; i++) {
