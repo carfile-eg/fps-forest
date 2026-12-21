@@ -1,0 +1,37 @@
+<!doctype html><html><body style="margin:0;background:#20242a">
+<canvas id="c" style="display:block"></canvas>
+<script type="importmap">{"imports":{"three":"./three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { gunTemplate, loadProps } from './props.js';
+import { GLTFLoader } from './GLTFLoader.js';
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setSize(1200, 520, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a2f36);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, 2.2));
+const dl = new THREE.DirectionalLight(0xffffff, 1.5); dl.position.set(4,6,6); scene.add(dl);
+const cam = new THREE.PerspectiveCamera(38, 1200/520, 0.05, 200);
+scene.add(new THREE.GridHelper(20, 20, 0x555555, 0x333333));
+(async () => {
+  const L = new GLTFLoader();
+  const info = {};
+  for (const [u, x] of [['models/glb/fpsarms.glb', -1.2], ['models/glb/rigarms.glb', 1.2]]) {
+    try {
+      const g = await L.loadAsync(u);
+      const sc = g.scene; sc.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(sc); const sz = new THREE.Vector3(); box.getSize(sz);
+      const k = 0.7 / Math.max(sz.y, 0.001);
+      sc.scale.setScalar(k); sc.position.set(x, -box.min.y * k, 0);
+      scene.add(sc);
+      info[u] = { size: sz.toArray().map(n => +n.toFixed(2)) };
+    } catch (e) { info[u] = 'ERR ' + e.message; }
+  }
+  window.__info = info;
+  cam.position.set(0, 0.55, 2.6); cam.lookAt(0, 0.4, 0);
+  renderer.render(scene, cam);
+  window.__ready = true;
+})().catch(e => { window.__err = e.message; console.log('ERR', e.message); });
+</script></body></html>
